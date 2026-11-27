@@ -1,0 +1,12 @@
+server:
+  port: 8080
+
+spring:
+  application:
+    name: five-dragon-backend
+  jackson:
+    default-property-inclusion: always
+
+logging:
+  level:
+    com.fivedragon: INFO

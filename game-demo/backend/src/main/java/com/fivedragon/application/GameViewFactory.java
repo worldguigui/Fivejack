@@ -37,22 +37,21 @@ public final class GameViewFactory {
             visibleEvents.add(filterEvent(game, event, viewerId));
         }
 
+        // 观察者本人视图：观察者是庄家座位（不是玩家）时为 null，不泄露任何玩家完整手牌。
         PlayerView player = null;
+        List<PlayerView> tablePlayers = new ArrayList<>();
         for (var p : game.players()) {
+            tablePlayers.add(toTablePlayerView(game, p, viewerId));
             if (p.id().equals(viewerId)) {
                 player = toPlayerView(game, p);
-                break;
             }
         }
-        if (player == null && !game.players().isEmpty()) {
-            // 兜底：单机 Demo 中观察者固定为第一位玩家。
-            player = toPlayerView(game, game.players().get(0));
-        }
 
+        Long deadline = game.playerDeadline(viewerId);
         CountdownView countdown = null;
-        if (game.phase() == GamePhase.OPERATION && game.operationDeadlineMs() != null) {
-            long remaining = Math.max(0, game.operationDeadlineMs() - nowMs);
-            countdown = new CountdownView(game.operationDeadlineMs(), remaining, game.isOperationTimedOut());
+        if (game.phase() == GamePhase.OPERATION && deadline != null) {
+            long remaining = Math.max(0, deadline - nowMs);
+            countdown = new CountdownView(deadline, remaining, game.isOperationTimedOut());
         }
 
         return new GameView(
@@ -63,10 +62,12 @@ public final class GameViewFactory {
                         game.rules().fiveDragonBonusMultiplier(), game.rules().jackMultiplier(),
                         game.rules().minHands(), game.rules().maxHands(), game.rules().withJokers()),
                 viewerId,
-                toDealerView(game),
+                toDealerView(game, viewerId),
                 player,
                 countdown,
                 game.events().size(),
+                tablePlayers,
+                game.humanDealerId(),
                 visibleEvents
         );
     }
@@ -105,6 +106,16 @@ public final class GameViewFactory {
         return new PlayerView(p.id(), p.name(), p.balance(), hands);
     }
 
+    /** 桌上玩家视图：观察者本人看到完整手牌，其他人只能看到明牌。 */
+    private PlayerView toTablePlayerView(Game game, com.fivedragon.game.player.Player p, String viewerId) {
+        boolean isSelf = p.id().equals(viewerId);
+        List<HandView> hands = new ArrayList<>();
+        for (Hand hand : p.hands()) {
+            hands.add(toHandView(game, hand, isSelf));
+        }
+        return new PlayerView(p.id(), p.name(), p.balance(), hands);
+    }
+
     private HandView toHandView(Game game, Hand hand, boolean owner) {
         List<CardView> cards = new ArrayList<>();
         for (DealtCard dealt : hand.cards()) {
@@ -121,12 +132,15 @@ public final class GameViewFactory {
                 hand.status(), hand.bet(), hand.isSettled(), result);
     }
 
-    private DealerView toDealerView(Game game) {
+    /** 庄家视图：暗牌对所有人隐藏，直到公开揭开；人类庄家例外（随时可看自己的暗牌）。 */
+    private DealerView toDealerView(Game game, String viewerId) {
         Hand hand = game.dealer().hand();
         boolean revealed = game.dealer().isHoleRevealed();
+        boolean houseViewer = viewerId != null && viewerId.equals(game.humanDealerId());
+        boolean canSee = revealed || houseViewer;
         List<CardView> cards = new ArrayList<>();
         for (DealtCard dealt : hand.cards()) {
-            cards.add(toCardView(dealt, revealed));
+            cards.add(toCardView(dealt, canSee));
         }
         String status = null;
         if (game.dealer().isBusted()) {
@@ -137,7 +151,7 @@ public final class GameViewFactory {
             status = "STOOD";
         }
         return new DealerView(hand.id(), cards, hand.faceUpPoints(game.rules()),
-                revealed ? hand.totalPoints(game.rules()) : null,
+                canSee ? hand.totalPoints(game.rules()) : null,
                 hand.cardCount(), revealed, status);
     }
 

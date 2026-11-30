@@ -2,7 +2,9 @@ package com.fivedragon.game.state;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 
 import com.fivedragon.game.card.Card;
 import com.fivedragon.game.card.Deck;
@@ -24,8 +26,12 @@ public final class Game {
     private final List<GameEvent> events = new ArrayList<>();
 
     private GamePhase phase = GamePhase.OPERATION;
-    /** 第三轮操作截止时刻（epoch millis），null 表示不限时。 */
+    /** 第三轮操作截止时刻（epoch millis），null 表示不限时。练习模式（单玩家）使用。 */
     private Long operationDeadlineMs;
+    /** 每名玩家各自的第三轮操作截止时刻（联机模式按人计时）。 */
+    private final Map<String, Long> playerDeadlines = new LinkedHashMap<>();
+    /** 人类庄家的座位标识（联机模式）；null 表示系统庄。庄家不是玩家，无手牌与余额。 */
+    private String humanDealerId;
     /** 本次对局是否已经产生过超时自动停牌。 */
     private boolean operationTimedOut = false;
 
@@ -81,6 +87,17 @@ public final class Game {
         this.operationDeadlineMs = deadlineMs;
     }
 
+    /** 设置某玩家的操作截止时刻（联机模式按人计时）。 */
+    public void setPlayerDeadline(String playerId, long deadlineMs) {
+        playerDeadlines.put(playerId, deadlineMs);
+    }
+
+    /** 某玩家的操作截止时刻；未单独设置时回退到全局截止时刻（练习模式）。 */
+    public Long playerDeadline(String playerId) {
+        Long deadline = playerDeadlines.get(playerId);
+        return deadline != null ? deadline : operationDeadlineMs;
+    }
+
     public boolean isOperationTimedOut() {
         return operationTimedOut;
     }
@@ -119,5 +136,14 @@ public final class Game {
     /** 记账辅助：玩家余额变动（负数为扣款）。 */
     public void adjustBalance(Player player, long delta) {
         player.addBalance(delta);
+    }
+
+    /** 人类庄家的座位标识；null 表示系统庄。 */
+    public String humanDealerId() {
+        return humanDealerId;
+    }
+
+    public void setHumanDealerId(String humanDealerId) {
+        this.humanDealerId = humanDealerId;
     }
 }

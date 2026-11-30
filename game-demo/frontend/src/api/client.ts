@@ -1,5 +1,8 @@
 import type { GameView } from '../game/types'
 
+/** 构建时注入的子路径前缀：dev 为 "/"（vite 代理），生产（vite build --base=/fj/）为 "/fj/"。 */
+const BASE = import.meta.env.BASE_URL
+
 /** 后端规则异常的错误体。 */
 export class ApiError extends Error {
   code: string
@@ -48,12 +51,22 @@ export interface StartParams {
 }
 
 export const api = {
-  start: (params: StartParams) => post<GameView>('/api/game/start', params),
-  state: (since: number) => get<GameView>(`/api/game/state?since=${since}`),
+  start: (params: StartParams) => post<GameView>(`${BASE}api/game/start`, params),
+  state: (since: number) => get<GameView>(`${BASE}api/game/state?since=${since}`),
   action: (handId: string, type: 'HIT' | 'STAND') =>
-    post<GameView>('/api/game/action', { handId, type }),
-  dealerAction: () => post<GameView>('/api/game/dealer-action'),
-  restart: () => post<GameView>('/api/game/restart'),
+    post<GameView>(`${BASE}api/game/action`, { handId, type }),
+  dealerAction: () => post<GameView>(`${BASE}api/game/dealer-action`),
+  restart: () => post<GameView>(`${BASE}api/game/restart`),
   /** 页面加载（刷新）上报：允许下一次重新开始时回到初始筹码。 */
-  freshLoad: () => post<unknown>('/api/game/fresh-load'),
+  freshLoad: () => post<unknown>(`${BASE}api/game/fresh-load`),
+  // ---- 大厅（联机） ----
+  guest: (nickname: string) => post<import('../net/protocol').AuthResult>(`${BASE}api/auth/guest`, { nickname }),
+  register: (username: string, password: string, nickname?: string) =>
+    post<import('../net/protocol').AuthResult>(`${BASE}api/auth/register`, { username, password, nickname }),
+  login: (username: string, password: string) =>
+    post<import('../net/protocol').AuthResult>(`${BASE}api/auth/login`, { username, password }),
+  records: (token: string, limit = 20) =>
+    get<import('../net/protocol').RecordsResponse>(`${BASE}api/records?token=${encodeURIComponent(token)}&limit=${limit}`),
+  leaderboard: (limit = 10) =>
+    get<import('../net/protocol').LeaderboardResponse>(`${BASE}api/leaderboard?limit=${limit}`),
 }

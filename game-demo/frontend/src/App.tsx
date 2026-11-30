@@ -1,123 +1,138 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
-import { AnimatePresence } from 'framer-motion'
-import EffectsCanvas from './effects/EffectsCanvas'
-import TopBar from './components/TopBar'
-import DealerArea from './components/DealerArea'
-import HandPanel from './components/HandPanel'
-import ActionBar from './components/ActionBar'
-import EventTicker from './components/EventTicker'
-import Countdown from './components/Countdown'
-import StartOverlay from './components/StartOverlay'
-import SettlementBanner from './components/SettlementBanner'
-import { useGameLoop } from './hooks/useGameLoop'
-import { useGameStore } from './game/store'
+import { useEffect, useState } from 'react'
+import type { ReactElement } from 'react'
+import { AnimatePresence, motion } from 'framer-motion'
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate } from 'react-router-dom'
+import './styles/online.css'
+import PracticeApp from './PracticeApp'
+import LoginScreen from './online/LoginScreen'
+import LobbyScreen from './online/LobbyScreen'
+import RoomScreen from './online/RoomScreen'
+import OnlineGameScreen from './online/OnlineGameScreen'
+import { bindNavigator, hasToken, useOnlineStore } from './online/store'
 
 /**
- * 自适应卡宽：根据手牌组数与视口尺寸计算，保证所有面板
- * （含多行换行）完整放入可视区域，牌面不重叠到无法辨认。
+ * 应用入口：react-router 路由表（/ 登录 → /lobby 大厅 → /room 房间 → /game 对局，
+ * /practice 练习模式）。联机状态在 online/store（推送时经 bindNavigator 同步路由）；
+ * 练习状态在 game/store，两者互不干扰。
  */
-function useCardWidth(handCount: number): number {
-  const [width, setWidth] = useState(96)
-  useLayoutEffect(() => {
-    const compute = () => {
-      const vw = window.innerWidth
-      const vh = window.innerHeight
-      const availW = vw - 56
-      // 顶栏 + 庄家区 + 底部操作区的固定占用
-      const availH = Math.max(200, vh - 428)
-      const perRow = Math.max(1, Math.floor(availW / 170))
-      const rows = Math.max(1, Math.ceil(handCount / perRow))
-      let cardW = handCount <= 3 ? 104 : handCount <= 5 ? 96 : handCount <= 7 ? 84 : handCount <= 10 ? 72 : 60
-      // 多行时按可用高度收缩：面板高 ≈ cardW * 1.4 + 112
-      const maxByHeight = (availH / rows - 112) / 1.4
-      cardW = Math.max(50, Math.min(cardW, maxByHeight))
-      // 单行超宽时横向收缩（>8 组横向滚动兜底）
-      if (handCount > 10) {
-        cardW = Math.min(cardW, Math.max(50, (availW / handCount) - 34))
-      }
-      setWidth(Math.round(cardW))
-    }
-    compute()
-    window.addEventListener('resize', compute)
-    return () => window.removeEventListener('resize', compute)
-  }, [handCount])
-  return width
-}
-
-function HandsZone() {
-  const display = useGameStore((s) => s.display)
-  const cardW = useCardWidth(display?.hands.length ?? 0)
-  if (!display) return null
-  const n = display.hands.length
-  return (
-    <section
-      className={`hands-zone${n > 12 ? ' is-scroll' : ''}`}
-      style={{ ['--card-w' as string]: `${cardW}px` }}
-    >
-      {display.hands.map((hand, i) => (
-        <HandPanel key={hand.id} hand={hand} index={i} />
-      ))}
-    </section>
-  )
-}
-
 export default function App() {
-  const view = useGameStore((s) => s.view)
-  const hit = useGameStore((s) => s.hit)
-  const stand = useGameStore((s) => s.stand)
-  const [shaking, setShaking] = useState(false)
+  const ready = useOnlineStore((s) => s.ready)
+  const notice = useOnlineStore((s) => s.notice)
+  const bootstrap = useOnlineStore((s) => s.bootstrap)
+  const [showNotice, setShowNotice] = useState(false)
 
-  useGameLoop()
-
-  // 全局震屏（由特效层按需触发）
   useEffect(() => {
-    let timer: number | undefined
-    const onShake = () => {
-      setShaking(false)
-      requestAnimationFrame(() => setShaking(true))
-      window.clearTimeout(timer)
-      timer = window.setTimeout(() => setShaking(false), 450)
-    }
-    window.addEventListener('fd-shake', onShake)
-    return () => {
-      window.removeEventListener('fd-shake', onShake)
-      window.clearTimeout(timer)
-    }
-  }, [])
+    bootstrap()
+  }, [bootstrap])
 
-  // 键盘快捷键：H 抽牌 / S 停牌
-  const onKey = useCallback(
-    (e: KeyboardEvent) => {
-      if (e.target instanceof HTMLInputElement) return
-      if (e.key === 'h' || e.key === 'H') void hit()
-      if (e.key === 's' || e.key === 'S') void stand()
-    },
-    [hit, stand],
-  )
+  // 通知条：3 秒自动消失
   useEffect(() => {
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [onKey])
+    if (!notice) return
+    setShowNotice(true)
+    const t = window.setTimeout(() => setShowNotice(false), 3000)
+    return () => window.clearTimeout(t)
+  }, [notice])
+
+  if (!ready) return <div className="online-shell" />
 
   return (
-    <div className={`app${shaking ? ' is-shaking' : ''}`}>
-      <EffectsCanvas />
-      <div className="table-felt">
-        <TopBar />
-        <div className="dealer-row">
-          <DealerArea />
-          <div className="dealer-side">
-            <Countdown />
-          </div>
-        </div>
-        <HandsZone />
-        <div className="table-bottom">
-          <EventTicker />
-          <ActionBar />
-        </div>
-        <SettlementBanner />
-      </div>
-      <AnimatePresence>{!view && <StartOverlay />}</AnimatePresence>
-    </div>
+    <BrowserRouter basename={import.meta.env.BASE_URL}>
+      <RouterBridge />
+      <AnimatePresence>
+        {showNotice && notice && (
+          <motion.div
+            key={notice.seq}
+            className="notice-toast"
+            initial={{ opacity: 0, y: -12 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -12 }}
+          >
+            {notice.text}
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <Routes>
+        <Route path="/" element={hasToken() ? <Navigate to="/lobby" replace /> : <LoginScreen />} />
+        <Route
+          path="/lobby"
+          element={
+            <RequireAuth>
+              <LobbyRoute />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/room"
+          element={
+            <RequireAuth>
+              <RoomRoute />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/game"
+          element={
+            <RequireAuth>
+              <GameRoute />
+            </RequireAuth>
+          }
+        />
+        <Route
+          path="/practice"
+          element={
+            <RequireAuth>
+              <PracticeRoute />
+            </RequireAuth>
+          }
+        />
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+    </BrowserRouter>
   )
+}
+
+/** 把 router 的 navigate 绑给 store；练习模式全屏锁滚动，其余页面允许滚动。 */
+function RouterBridge() {
+  const navigate = useNavigate()
+  const location = useLocation()
+
+  useEffect(() => {
+    bindNavigator(navigate)
+    return () => bindNavigator(null)
+  }, [navigate])
+
+  useEffect(() => {
+    document.body.classList.toggle('body-scroll', location.pathname !== '/practice')
+    return () => document.body.classList.remove('body-scroll')
+  }, [location.pathname])
+
+  return null
+}
+
+function RequireAuth({ children }: { children: ReactElement }) {
+  return hasToken() ? children : <Navigate to="/" replace />
+}
+
+function LobbyRoute() {
+  const navigate = useNavigate()
+  return <LobbyScreen onPractice={() => navigate('/practice')} />
+}
+
+/** 无房间数据（刷新/直接输 URL）时回大厅；重连后服务端推送会再带回来。 */
+function RoomRoute() {
+  const room = useOnlineStore((s) => s.room)
+  return room ? <RoomScreen /> : <Navigate to="/lobby" replace />
+}
+
+function GameRoute() {
+  const room = useOnlineStore((s) => s.room)
+  const game = useOnlineStore((s) => s.game)
+  if (!room) return <Navigate to="/lobby" replace />
+  return game ? <OnlineGameScreen /> : <Navigate to="/room" replace />
+}
+
+function PracticeRoute() {
+  const navigate = useNavigate()
+  return <PracticeApp onExit={() => navigate('/lobby')} />
 }

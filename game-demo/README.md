@@ -1,10 +1,12 @@
 # 五小龙 · Five Dragons
 
-一款可本地完整游玩的**五小龙纸牌游戏 Demo**：Java 21 + Spring Boot 3 后端（纯游戏引擎）、
-React + TypeScript + PixiJS + Framer Motion + Howler 前端（暗黑哥特赌场风格牌桌）。
+一款可本地完整游玩、也可**联机对战**的五小龙纸牌游戏：Java 21 + Spring Boot 3 后端
+（纯游戏引擎 + WebSocket 联机房间）、React + TypeScript + PixiJS + Framer Motion + Howler
+前端（暗黑哥特赌场风格牌桌）。
 
-> 当前阶段为单机 Demo：HTTP 通信、无数据库/Redis/用户系统/联机。
-> 游戏引擎不依赖任何框架，事件模型可直接平移到未来的 WebSocket 联机与 Electron 封装。
+> 单机练习模式原样保留（HTTP 流程零改动）；联机棋牌室（房间 / 断线重连 / 快速匹配）
+> 是并行栈实现，数据落 SQLite（免中间件，适配 2G 内存服务器）。架构决策见
+> `../docs/decisions/ADR-0001-multiplayer-networking.md`。
 
 ---
 
@@ -14,24 +16,25 @@ React + TypeScript + PixiJS + Framer Motion + Howler 前端（暗黑哥特赌场
 （本机 Maven 若未安装，可解压到任意目录后加入 PATH，Demo 开发时使用的是 `D:\env\maven\apache-maven-3.9.16`。）
 
 ```bash
-# 1. 启动后端（端口 8080）
+# 1. 启动后端（端口 8080；SQLite 库自动创建于 backend/data/）
 cd backend
 set JAVA_HOME=D:\Java\ms-21.0.13.0.2
 mvn spring-boot:run
 
-# 2. 启动前端（端口 5173，/api 已代理到 8080）
+# 2. 启动前端（端口 5173，/api 与 /ws 均已代理到 8080）
 cd frontend
 npm install
 npm run dev
 ```
 
-浏览器访问 **http://localhost:5173**，选择手牌组数（2~14）后点击“入局”即可开局。
+浏览器访问 **http://localhost:5173**：输入昵称以游客身份进入大厅（创建房间 / 凭房号加入 /
+快速匹配 / 战绩 / 排行榜），也可进入单人练习模式（选择手牌组数 2~14 后”入局”）。
 
 ### 运行测试
 
 ```bash
 cd backend
-mvn test          # 34 个核心规则测试
+mvn test          # 70 个测试：34 个核心规则 + 引擎多人入口 + 联机房间/匹配 + SQLite DAO + 账号注册登录
 ```
 
 ### 自动化验证脚本（可选）
@@ -39,6 +42,11 @@ mvn test          # 34 个核心规则测试
 ```bash
 # 通过 HTTP API 完整游玩一局并校验结算一致性（前端开启时走 5173 代理）
 node scripts/playthrough.mjs 4
+
+# 联机链路冒烟：登录→建房→加入→开局→操作→庄家决策→结算落库→断线重连→再来一局
+#   → 快速匹配三链路：庄+4玩家凑5立即开局 / 5玩家补系统庄 / 2人满10秒阈值开局（28 项断言）
+# 需后端已启动；ws 依赖在前端 node_modules
+node scripts/ws-smoke.mjs
 
 # Playwright 驱动真实浏览器完整游玩一局并截图到 shots/
 cd frontend
@@ -103,26 +111,36 @@ backend/
 │   │   ├── hand/                手牌、明暗牌、倍率、状态机
 │   │   ├── player/              玩家与余额
 │   │   ├── dealer/              庄家、确定性 AI、提前比点策略
-│   │   ├── state/               对局聚合状态、阶段、规则参数
-│   │   ├── action/              GameEngine（唯一入口）+ 规则异常
-│   │   ├── event/               sealed GameEvent ×17（引擎对外的唯一表达）
+│   │   ├── state/               对局聚合状态、阶段、规则参数（含按人操作截止）
+│   │   ├── action/              GameEngine（唯一入口）+ TableConfig + 规则异常
+│   │   ├── event/               sealed GameEvent ×19（引擎对外的唯一表达）
 │   │   ├── rule/                点数计算
 │   │   └── settlement/          结算优先级 + PayoutPolicy（收益口径唯一落点）
-│   ├── application/             会话管理、90s 超时、庄家自动步进、观察者视图工厂
-│   ├── api/                     REST 控制器（只做参数搬运）
+│   ├── application/             会话管理（练习）、90s 超时、庄家自动步进、观察者视图工厂
+│   ├── online/                  联机层：RoomService（房间状态机/断线宽限/结算落库）、
+│   │                            MatchmakingService（匹配组桌）、SessionRegistry（WS 会话）、
+│   │                            OnlineWebSocketHandler + /ws 端点
+│   ├── db/                      SQLite：GuestAuthService（游客）、UserDao、RecordDao、建表
+│   ├── api/                     REST 控制器（练习模式 + 大厅 auth/records/leaderboard）
 │   └── config/                  CORS、sealed 事件的 Jackson mixin（引擎保持零注解）
-└── src/test/java/               34 个 JUnit 测试（确定性发牌，不依赖随机）
+└── src/test/java/               63 个 JUnit 测试（确定性发牌 + SQLite 内存库 + 假时钟）
 
 frontend/src/
-├── api/client.ts                HTTP 封装（未来可换 WebSocket 传输）
+├── api/client.ts                HTTP 封装（练习 + 大厅接口）
+├── net/                         联机协议类型（protocol.ts）+ 自动重连 WS 客户端（ws.ts）
+├── online/                      联机前端：store（状态机）+ 登录/大厅/房间/网络对局四屏
+│                                （App.tsx 以 react-router 驱动 /、/lobby、/room、/game、/practice，
+│                                  浏览器前进/后退可用；服务端推送经 bindNavigator 同步路由）
 ├── game/types.ts                与后端 JSON 契约一一对应的类型
-├── game/store.ts                事件回放泵：状态更新→特效→音效→节奏间隔→快照对齐
+├── game/store.ts                事件回放泵：状态更新→特效→音效→节奏间隔→快照对齐（练习模式）
 ├── game/pressure.ts             倍率→压迫层级（0~5）映射
 ├── cards/PlayingCard.tsx        纯 SVG 扑克（点阵/宫廷牌面 + 复古牌背 + 3D 翻转）
 ├── effects/                     PixiJS 全屏特效层（余烬/爆发/龙焰/光柱）+ DOM 锚点 + 特效总线
 ├── audio/                       Howler 统一音效管理 + 运行时 WAV 合成（占位音效）
 ├── components/                  牌桌布局（庄家区/手牌面板/操作栏/倒计时/事件条/结算横幅）
-└── styles/global.css            暗黑哥特主题（深黑/暗红/古金）
+└── styles/                      暗黑哥特主题 + 联机界面样式（online.css）
+
+deploy/                          Dockerfile + docker-compose、nginx /fj/ 网关片段、SQLite 备份脚本、部署手册
 ```
 
 ### 关键设计
@@ -138,7 +156,7 @@ frontend/src/
 - **可测试性**：`Shuffler`、时钟、庄家 AI、提前比点策略全部可注入；
   测试用固定牌序精确构造初始 21/五小龙/平点牌少者胜/庄家爆牌等场景。
 
-### HTTP API
+### HTTP API（练习模式 + 大厅）
 
 | 接口 | 说明 |
 |---|---|
@@ -147,8 +165,42 @@ frontend/src/
 | `POST /api/game/action` | `{handId, type: HIT\|STAND}` |
 | `POST /api/game/dealer-action` | 手动推进庄家一步（服务端同时自动步进） |
 | `POST /api/game/restart` | 以上一次配置重开一局 |
+| `POST /api/auth/guest` | 游客登录 `{nickname}` → `{uid, nickname, token, balance}` |
+| `POST /api/auth/register` | 注册账号 `{username, password, nickname?}`，注册即登录 |
+| `POST /api/auth/login` | 账号登录 `{username, password}` → 既有 token |
+| `GET /api/health` | 健康检查（compose healthcheck 用） |
+| `GET /api/records?token=` | 本人战绩（最近对局、净盈亏、余额） |
+| `GET /api/leaderboard?limit=` | 余额排行榜 |
 
 错误统一为 `{code, message}`（如 `HAND_NOT_ACTIVE`、`PHASE_NOT_ALLOWED`）。
+
+---
+
+## 二点五、联机棋牌室（房间 / 断线重连 / 快速匹配）
+
+联机规则全文见 `GAME_DESIGN.md` 第 9 章，架构决策见 `../docs/decisions/ADR-0001`。
+要点：
+
+- **游客模式**：昵称换 uid + token（余额 5000）；低于一注（100）时开局自动补足。
+  另有**注册账号**（用户名 + 密码，BCrypt 存储，注册即登录）与**账号登录**，
+  与游客并列的三种进入方式，余额与战绩同一张 users 表互通。
+- **房间**：房主建房（可开"人类庄家位"），凭 6 位房号加入，满 5 座（庄家占座时 1+4）；
+  房主可反复开局（筹码跨局累积），退出/解散规则见 §9.4。
+- **人类庄家**：占座、无底注无筹码，第四轮亲自决策（HIT/STAND），战绩记镜像
+  （= 玩家净盈亏之和取负）；90 秒决策窗超时由阈值 AI 接管。
+- **断线重连**：连接断开座位保留；第三轮照常按人超时自动 STAND；局间断线超 60 秒
+  移出房间；重连后服务端补发全量快照（房间 + 对局），前端原样恢复。
+- **快速匹配**：自选身份（玩家/庄家）排队；凑满 5 人立即开局；10 秒后 ≥2 人开局
+  （无庄家自动补系统庄）；庄家单独排队 60 秒无人匹配自动取消。
+- **推送协议**：WebSocket `/ws?token=` 连接，消息为 `{type, data}` 信封。
+  客户端：`room.create / room.join / room.leave / room.setHands / room.start /
+  match.join / match.cancel / action.hit / action.stand / action.dealer / ping`。
+  服务端：`welcome / room.view / game.view / match.cancelled / error / pong`。
+  `game.view` 每次推送都是按观察者权限过滤后的完整快照（增量只用于战报），
+  前端直接替换显示，不做本地事件回放。
+
+部署到服务器（网关 `/fj/` 子路径：前端静态托管 + `/fj/api`、`/fj/ws` 反代到后端
+Docker 容器，SQLite 每日备份）见 `deploy/DEPLOY.md`。
 
 ---
 
@@ -172,8 +224,9 @@ frontend/src/
 
 ## 五、测试
 
-`mvn test`，34 个用例，全部确定性发牌（不依赖随机），覆盖 dev.md 第九节全部 16 项
-（其中 7/8/12 已按 2026-11-27 规则决议更新语义）：
+`mvn test`，70 个用例，全部确定性（不依赖随机牌序与真实时钟），覆盖：
+
+- **规则 16 项**（dev.md 第九节，34 个核心用例，其中 7/8/12 已按 2026-11-27 规则决议更新语义）：
 
 | # | 要求 | 测试 |
 |---|---|---|
@@ -198,14 +251,28 @@ frontend/src/
 54 张牌堆校验 `deckContainsJokers`、收益口径数学测试 `PayoutPolicyTest`、
 视图信息过滤等用例。
 
+- **联机引擎入口**（`TableEngineTest`，7 个）：多座位发牌顺序、按人扣注、跨玩家
+  手牌隔离、按人超时范围、人类庄决策注入、AI 兜底、参数校验。
+- **联机房间与匹配**（`RoomServiceTest` / `MatchmakingServiceTest`，13 个）：进出房与
+  房规校验、开局扣注与自动补注、人类庄全流程结算落库（镜像战绩一致性）、按人超时、
+  对局中拒绝加入、断线宽限（局内保留/局间 60s 踢出）、凑 5 立即开局、10 秒阈值开局、
+  庄家落单 60s 取消（假时钟驱动）。
+- **SQLite DAO 与账号**（`UserDaoTest` / `RecordDaoTest` / `AccountServiceTest`，13 个）：
+  内存库验证 CRUD 与排行查询、注册登录（BCrypt、重名与口令校验、游客账号互通）、
+  旧库列迁移（无 username/password_hash 的表自动补列）。
+
 ---
 
 ## 六、实际运行验证
 
-- `mvn test`：34/34 通过。
+- `mvn test`：70/70 通过。
 - `scripts/playthrough.mjs`：通过 HTTP API 完整游玩 4 组与 14 组对局各一局，
   校验了发牌顺序、倍率、五小龙 ×24、爆牌结算、庄家回合、余额与结算一致性、
   暗牌信息不泄露（无权事件 `card=null`）。
+- `scripts/ws-smoke.mjs`：联机冒烟 28/28 —— 三游客登录、建房/加入（含庄家位）、
+  开局、双方停牌、人类庄决策结算落库（战绩含镜像）、断线重连恢复、再来一局局数递增；
+  快速匹配三链路（庄+4玩家凑5立即开局且庄座余额 0 / 5玩家补系统庄 / 2人满 10 秒阈值开局，
+  用真实并发 WS 连接驱动——曾据此抓出匹配队列无锁并发的真 bug）。
 - `frontend/scripts/ui-drive.mjs`：Playwright 驱动真实浏览器完整游玩多局，
   截图存于 `shots/`（开局面板、发牌、倍率压迫、五小龙 ×24 特效、结算横幅、
   14 组极限布局、刷新恢复）。全程无页面错误。
@@ -216,10 +283,12 @@ frontend/src/
 
 1. **极端对局可能出现重复牌面**：牌堆耗尽时重洗一副新牌（用户已确认保持此实现）。
 2. **音效为运行时合成占位音**，非正式音频资源；接入机制完整（替换即可）。
-3. **Demo 仅单人玩家**：引擎支持多玩家结构，HTTP 视图按单观察者实现（已确认暂不引入多人）。
-4. **庄家 AI 为固定阈值（17）**，未做风格化难度（按用户确认保持简单）。
-5. 未实现：下注/加注系统、牌局历史回放、多局并存、WebSocket 实时推送、Electron 封装
+3. **庄家 AI 为固定阈值（17）**，未做风格化难度（按用户确认保持简单）。
+4. 联机为单进程内存态房间（重启后房间消失；玩家余额/战绩已在 SQLite 持久化）；
+   多实例水平扩展不在目标内（单机 2G 服务器场景，ADR-0001）。
+5. 未实现：下注/加注系统、牌局历史回放、观战、聊天、Electron 封装
    （架构边界已预留：引擎零依赖、事件模型可复用、传输层可替换）。
-6. Playwright 为开发依赖，仅用于自动化验证，不影响运行。
+6. 联机对局桌面为快照直渲染（无练习模式的粒子特效与事件回放动画），后续可复用
+   effects 层接入。
 
 规则决议的完整记录见 `docs/OPEN_QUESTIONS.md`。

@@ -82,6 +82,10 @@ export interface GameView {
   player: PlayerView
   countdown: CountdownView | null
   eventCursor: number
+  /** 桌上全部玩家（联机模式；他人手牌只含明牌）。练习模式为 undefined。 */
+  tablePlayers?: PlayerView[]
+  /** 人类庄家的座位标识；null 表示系统庄。 */
+  humanDealerId?: string | null
   newEvents: GameEvent[]
 }
 
@@ -104,7 +108,7 @@ export type GameEvent =
   | { type: 'HandBusted'; handId: string; points: number }
   | { type: 'JackFormed'; handId: string; multiplier: number }
   | { type: 'FiveDragonFormed'; handId: string; multiplier: number; points: number }
-  | { type: 'OperationTimedOut'; occurredAtMs: number }
+  | { type: 'OperationTimedOut'; occurredAtMs: number; playerId?: string }
   | { type: 'DealerHoleRevealed'; card: Card; total: number }
   | { type: 'DealerDrew'; card: Card; total: number }
   | { type: 'DealerStood'; total: number }

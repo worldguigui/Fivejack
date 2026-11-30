@@ -1,5 +1,0 @@
-# Created at 2026-11-30T14:46:56.249
-Boot Manifest-JAR contains absolute paths in classpath 'D:\codes\Fivejack\game-demo\backend\target\test-classes'
-Hint: <argLine>-Djdk.net.URLClassPath.disableClassPathURLCheck=true</argLine>
-'other' has different root
-

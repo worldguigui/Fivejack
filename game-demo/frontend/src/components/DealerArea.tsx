@@ -5,15 +5,15 @@ import { registerAnchor } from '../effects/anchors'
 import { useGameStore } from '../game/store'
 
 const STATUS_LABELS: Record<string, string> = {
-  STOOD: '停牌',
-  BUSTED: '爆牌',
+  STAND: '停牌',
+  BUST: '爆牌',
   FIVE_DRAGON: '五小龙',
 }
 
 function dealerHint(phase: string | undefined, holeRevealed: boolean, status: string | null): string {
-  if (status === 'BUSTED') return '庄家爆牌，所有普通牌组获胜'
+  if (status === 'BUST') return '庄家爆牌：未爆牌组获胜、爆牌组平局'
   if (status === 'FIVE_DRAGON') return '庄家组成五小龙'
-  if (status === 'STOOD') return '庄家已停牌'
+  if (status === 'STAND') return '庄家已停牌'
   if (phase === 'OPERATION') return '庄家静候玩家完成操作'
   if (phase === 'DEALER_TURN' && !holeRevealed) return '庄家即将揭开暗牌……'
   if (phase === 'DEALER_TURN') return '庄家思考是否抽牌……'
@@ -33,7 +33,7 @@ export default function DealerArea() {
 
   return (
     <section
-      className={`dealer-area${dealer.status === 'BUSTED' ? ' dealer-bust' : ''}`}
+      className={`dealer-area${dealer.status === 'BUST' ? ' dealer-bust' : ''}`}
       ref={(el) => registerAnchor('dealer', el)}
     >
       <div className="dealer-plate">

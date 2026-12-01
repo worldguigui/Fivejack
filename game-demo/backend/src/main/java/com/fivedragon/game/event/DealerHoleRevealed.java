@@ -1,10 +1,9 @@
 package com.fivedragon.game.event;
 
-import com.fivedragon.game.card.Card;
-
-/** 庄家揭开暗牌（第四轮开场的戏剧节点）。 */
+/**
+ * 庄家揭开全部暗牌（第四轮开场的戏剧节点；两张暗牌由 CardRevealed 事件携带牌面）。
+ */
 public record DealerHoleRevealed(
-        Card card,
         int total
 ) implements GameEvent {
 }

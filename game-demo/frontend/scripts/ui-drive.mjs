@@ -26,6 +26,15 @@ async function main() {
   await page.goto('http://localhost:5173/', { waitUntil: 'networkidle' })
   await page.waitForTimeout(1200)
 
+  // 路由守卫：无 token 时先以游客身份登录，再进入练习模式
+  if (await page.locator('.online-input').count() > 0) {
+    await page.locator('.online-input').first().fill('UI 驱动游客')
+    await page.getByRole('button', { name: /进入大厅/ }).click()
+    await page.waitForTimeout(1200)
+  }
+  await page.goto('http://localhost:5173/practice', { waitUntil: 'networkidle' })
+  await page.waitForTimeout(1200)
+
   // 若服务端已有对局（刷新恢复），直接用指定组数开新局后刷新进入操作阶段
   const overlayCount = await page.locator('.start-panel').count()
   if (overlayCount === 0) {
@@ -69,7 +78,7 @@ async function main() {
   // 其余组全部停牌（动画回放期间按钮按设计禁用，需要重试）
   for (let i = 0; i < 60; i++) {
     const remaining = await page.evaluate(
-      () => window.__fd.getState().display?.hands.filter((h) => h.status === 'ACTIVE').length ?? 0,
+      () => window.__fd.getState().display?.hands.filter((h) => h.status === 'PLAYING').length ?? 0,
     )
     if (remaining === 0) break
     const btn = page.getByRole('button', { name: /停\s*牌/ })

@@ -8,9 +8,9 @@ export default function SettlementBanner() {
   const busy = useGameStore((s) => s.busy)
   if (phase !== 'SETTLED' || !display || busy) return null
 
-  const totalNet = display.hands.reduce((sum, h) => sum + (h.result?.netProfit ?? 0), 0)
-  const wins = display.hands.filter((h) => h.result && ['WIN', 'FIVE_DRAGON_WIN', 'JACK_WIN'].includes(h.result.outcome)).length
-  const losses = display.hands.filter((h) => h.result && ['LOSE', 'BUST_LOSS'].includes(h.result.outcome)).length
+  const totalNet = display.hands.reduce((sum, h) => sum + (h.result?.playerDelta ?? 0), 0)
+  const wins = display.hands.filter((h) => h.result && ['WIN', 'JACK_WIN'].includes(h.result.outcome)).length
+  const losses = display.hands.filter((h) => h.result && h.result.outcome === 'LOSE').length
   const pushes = display.hands.length - wins - losses
 
   return (
@@ -29,7 +29,7 @@ export default function SettlementBanner() {
           <span className="settle-unit">筹码</span>
         </div>
         <div className="settle-breakdown">
-          胜 {wins} · 负 {losses} · 退 {pushes}
+          胜 {wins} · 负 {losses} · 平 {pushes}
         </div>
       </motion.div>
     </AnimatePresence>

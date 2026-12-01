@@ -1,100 +1,106 @@
 package com.fivedragon.game;
 
-import java.util.List;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
 import com.fivedragon.game.action.GameEngine;
+import com.fivedragon.game.action.TableConfig;
 import com.fivedragon.game.card.Card;
 import com.fivedragon.game.card.Rank;
 import com.fivedragon.game.card.Suit;
-import com.fivedragon.game.dealer.ThresholdDealerAi;
-import com.fivedragon.game.event.GameEvent;
-import com.fivedragon.game.event.HandStood;
 import com.fivedragon.game.event.OperationTimedOut;
-import com.fivedragon.game.event.PhaseChanged;
 import com.fivedragon.game.hand.HandStatus;
 import com.fivedragon.game.state.GamePhase;
 
-import static com.fivedragon.game.TestSupport.card;
-import static com.fivedragon.game.TestSupport.engine;
-import static com.fivedragon.game.TestSupport.first;
-import static com.fivedragon.game.TestSupport.hand;
-import static com.fivedragon.game.TestSupport.of;
-import static com.fivedragon.game.TestSupport.start;
-import static org.junit.jupiter.api.Assertions.assertEquals;
-import static org.junit.jupiter.api.Assertions.assertFalse;
-import static org.junit.jupiter.api.Assertions.assertTrue;
-
-/** 覆盖：15.第三轮超时（所有操作中的牌组自动进入待比点状态）。 */
+/**
+ * 第三轮超时规则（§9.3/§16.4）：窗口 = 60 秒 + 4 秒×手牌组数；
+ * 超时后 PLAYING 手牌自动 STAND；联机按人计时互不影响；幂等（重复触发不重复结算）。
+ */
 class TimeoutTest {
 
-    @Test
-    @DisplayName("超时后所有 ACTIVE 牌组自动 STAND 并进入庄家回合")
-    void timeoutAutoStandsAllHands() {
-        Card[] order = {
-                card(Suit.SPADES, Rank.TEN),    // 庄家明牌
-                card(Suit.HEARTS, Rank.NINE),   // hand-1 明牌
-                card(Suit.DIAMONDS, Rank.FIVE), // hand-2 明牌
-                card(Suit.CLUBS, Rank.SEVEN),   // 庄家暗牌
-                card(Suit.SPADES, Rank.EIGHT),  // hand-1 暗牌
-                card(Suit.HEARTS, Rank.TWO),    // hand-2 暗牌
-        };
-        GameEngine engine = engine(order);
-        start(engine, 2);
-
-        // hand-1 已主动 STAND，hand-2 仍在操作
-        engine.playerStand("player-1", "hand-1");
-        List<GameEvent> events = engine.forceOperationTimeout();
-
-        assertEquals(1, of(events, OperationTimedOut.class).size());
-        List<HandStood> stood = of(events, HandStood.class);
-        assertEquals(1, stood.size(), "只有超时的 hand-2 需要 auto stand");
-        assertEquals("hand-2", stood.get(0).handId());
-        assertTrue(stood.get(0).byTimeout());
-
-        assertEquals(HandStatus.STOOD, hand(engine, "hand-2").status());
-        assertEquals(GamePhase.DEALER_TURN, engine.game().phase());
-        assertEquals("DEALER_TURN",
-                first(of(events, PhaseChanged.class), PhaseChanged.class).newPhase());
-
-        // 已 STAND 的 hand-1 不受影响（没有新的 HandStood 事件）
-        assertTrue(of(events, HandStood.class).stream().noneMatch(s -> s.handId().equals("hand-1")));
+    private static Card c(Suit suit, Rank rank) {
+        return new Card(suit, rank);
     }
 
     @Test
-    @DisplayName("超时是幂等的：非第三轮阶段调用返回空事件")
-    void timeoutIdempotent() {
-        GameEngine engine = engine(card(Suit.SPADES, Rank.TWO));
-        start(engine, 2);
+    void operationDeadlineUsesFormula60Plus4PerHand() {
+        var clock = new TestSupport.LongSupplierClock(1_000_000L);
+        GameEngine engine = TestSupport.engine(clock);
+        TestSupport.start(engine, 3); // 60 + 4×3 = 72 秒
+        assertEquals(1_000_000L + 72_000L, engine.game().operationDeadlineMs());
+        assertEquals(72_000L, engine.game().operationDurationMs());
+    }
 
-        engine.forceOperationTimeout();
+    @Test
+    void timeoutForcesStandOnPlayingHands() {
+        var clock = new TestSupport.LongSupplierClock(0L);
+        // 庄 9♠8♦（17 阈值停牌）、h1 2♥3♦（5）、h2 10♥9♦（19）
+        GameEngine engine = TestSupport.engine(clock,
+                c(Suit.SPADES, Rank.NINE),
+                c(Suit.HEARTS, Rank.TWO),
+                c(Suit.HEARTS, Rank.TEN),
+                c(Suit.DIAMONDS, Rank.EIGHT),
+                c(Suit.DIAMONDS, Rank.THREE),
+                c(Suit.DIAMONDS, Rank.NINE));
+        TestSupport.start(engine, 2);
+        engine.playerStand("player-1", "hand-2");
+
+        clock.advance(68_000L + 1); // 越过 68 秒窗口
+        var events = engine.forceOperationTimeout();
+        assertEquals(1, TestSupport.of(events, OperationTimedOut.class).size());
+        assertEquals(HandStatus.STAND, TestSupport.hand(engine, "hand-1").status());
         assertEquals(GamePhase.DEALER_TURN, engine.game().phase());
 
-        // 庄家回合中再次超时 → 无事件
+        // 幂等：重复触发返回空
         assertTrue(engine.forceOperationTimeout().isEmpty());
+
+        // 庄家回合自动完成（暗牌已自动揭开，首次步进即决策）
+        engine.dealerStep();
+        assertEquals(GamePhase.SETTLED, engine.game().phase());
     }
 
     @Test
-    @DisplayName("超时后庄家正常完成回合并结算")
-    void dealerCompletesAfterTimeout() {
-        GameEngine engine = engine(
-                card(Suit.SPADES, Rank.TEN),    // 庄家明牌
-                card(Suit.HEARTS, Rank.NINE),   // hand-1 明牌
-                card(Suit.DIAMONDS, Rank.FIVE), // hand-2 明牌
-                card(Suit.CLUBS, Rank.SEVEN),   // 庄家暗牌
-                card(Suit.SPADES, Rank.EIGHT),  // hand-1 暗牌
-                card(Suit.HEARTS, Rank.TWO)     // hand-2 暗牌
-        );
-        start(engine, 2);
+    void playerTimeoutIsScopedToThatPlayer() {
+        // 联机桌：u1 两组、u2 两组，按人截止时刻互不影响
+        var clock = new TestSupport.LongSupplierClock(0L);
+        GameEngine engine = TestSupport.engine(clock);
+        engine.startTable(new TableConfig(100, 68,
+                java.util.List.of(
+                        new TableConfig.SeatConfig("u1", "甲", TableConfig.SeatRole.PLAYER, 2, 5000),
+                        new TableConfig.SeatConfig("u2", "乙", TableConfig.SeatRole.PLAYER, 2, 5000))));
 
-        engine.forceOperationTimeout();
-        GameEngine.DealerStepResult reveal = engine.dealerStep();
-        assertFalse(reveal.dealerDone(), "揭暗牌后还需决策");
-        GameEngine.DealerStepResult stand = engine.dealerStep();
-        assertTrue(stand.dealerDone(), "17 ≥ 17 停牌结束");
+        engine.game().setPlayerDeadline("u1", 0, 68_000); // 只让 u1 超时
+        var events = engine.forcePlayerTimeout("u1");
+        assertEquals(1, TestSupport.of(events, OperationTimedOut.class).size());
+        assertTrue(engine.game().allHands().stream()
+                .filter(h -> h.ownerId().equals("u1"))
+                .allMatch(h -> h.status() == HandStatus.STAND));
+        // u2 未受影响
+        assertTrue(engine.game().allHands().stream()
+                .filter(h -> h.ownerId().equals("u2"))
+                .allMatch(h -> h.status() == HandStatus.PLAYING));
+        assertEquals(GamePhase.OPERATION, engine.game().phase());
 
-        assertEquals(GamePhase.SETTLED, engine.game().phase());
+        // u2 也超时 → 全员结束 → 庄家回合
+        engine.forcePlayerTimeout("u2");
+        assertEquals(GamePhase.DEALER_TURN, engine.game().phase());
+
+        // 幂等：再次触发为空
+        assertTrue(engine.forcePlayerTimeout("u2").isEmpty());
+    }
+
+    @Test
+    void perPlayerDeadlineFormulaByHandCount() {
+        var clock = new TestSupport.LongSupplierClock(0L);
+        GameEngine engine = TestSupport.engine(clock);
+        engine.startTable(new TableConfig(100, 68,
+                java.util.List.of(
+                        new TableConfig.SeatConfig("u1", "甲", TableConfig.SeatRole.PLAYER, 2, 5000),
+                        new TableConfig.SeatConfig("u2", "乙", TableConfig.SeatRole.PLAYER, 14, 5000))));
+        // u1：60+8=68s；u2：60+56=116s（§16.4，按各自组数）
+        assertEquals(68_000L, engine.game().playerDeadline("u1"));
+        assertEquals(116_000L, engine.game().playerDeadline("u2"));
     }
 }

@@ -1,6 +1,11 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import { useGameStore } from '../game/store'
 
+/** 按张数倍率表推算下一张牌的倍率（1/1/2/4 → 8 或 12 视点数而定）。 */
+function nextMultiplier(cardCount: number): number {
+  return cardCount >= 4 ? 12 : [1, 2, 4][Math.min(cardCount, 3)] ?? 2
+}
+
 export default function ActionBar() {
   const view = useGameStore((s) => s.view)
   const display = useGameStore((s) => s.display)
@@ -14,10 +19,10 @@ export default function ActionBar() {
   if (!view || !display) return null
 
   const hand = display.hands.find((h) => h.id === selectedId)
-  const canOperate = view.phase === 'OPERATION' && hand?.status === 'ACTIVE' && !busy
-  const activeCount = display.hands.filter((h) => h.status === 'ACTIVE').length
+  const canOperate = view.phase === 'OPERATION' && hand?.status === 'PLAYING' && !busy
+  const activeCount = display.hands.filter((h) => h.status === 'PLAYING').length
 
-  const totalNet = display.hands.reduce((sum, h) => sum + (h.result?.netProfit ?? 0), 0)
+  const totalNet = display.hands.reduce((sum, h) => sum + (h.result?.playerDelta ?? 0), 0)
 
   return (
     <footer className="action-bar">
@@ -36,24 +41,24 @@ export default function ActionBar() {
                   <span className="sel-name">正在操作：第 {display.hands.indexOf(hand) + 1} 组</span>
                   <span className="sel-detail">
                     {hand.points} 点 · 当前倍率 ×{hand.multiplier}
-                    {hand.status === 'ACTIVE' && (
-                      <b className="sel-next">抽牌后 ×{hand.multiplier * 2}</b>
+                    {hand.status === 'PLAYING' && (
+                      <b className="sel-next">抽牌后 ×{nextMultiplier(hand.cards.length)}</b>
                     )}
                   </span>
                 </>
               ) : (
                 <span className="sel-detail">所有手牌均已结束操作</span>
               )}
-              {activeCount > 0 && <span className="sel-active">剩余操作时间组数：{activeCount}</span>}
+              {activeCount > 0 && <span className="sel-active">操作中牌组：{activeCount}</span>}
             </div>
             <div className="action-buttons">
               <button
                 className="btn btn-hit"
                 disabled={!canOperate}
                 onClick={() => void hit()}
-                title="抽牌：倍率 ×2（快捷键 H）"
+                title="抽牌：倍率按张数提升（快捷键 H）"
               >
-                抽 牌<span className="btn-sub">HIT ×2</span>
+                抽 牌<span className="btn-sub">HIT</span>
               </button>
               <button
                 className="btn btn-stand"
@@ -64,7 +69,7 @@ export default function ActionBar() {
                 停 牌<span className="btn-sub">STAND</span>
               </button>
             </div>
-            <div className="action-hint">点击牌组可切换操作目标 · 每抽一张牌倍率 ×2 · 五张 ≤21 点触发五小龙 ×3 · 同点数牌少者胜</div>
+            <div className="action-hint">点击牌组可切换操作目标 · 倍率按张数 1x/1x/2x/4x，五张 ≤21 点五小龙 12x、爆牌 8x · 结算 = 100×你的倍率×庄家倍率</div>
           </motion.div>
         )}
 
@@ -92,7 +97,7 @@ export default function ActionBar() {
             exit={{ opacity: 0, y: 14 }}
           >
             <span className={`settle-total ${totalNet > 0 ? 'is-win' : totalNet < 0 ? 'is-lose' : 'is-even'}`}>
-              本局总收益 {totalNet > 0 ? '+' : ''}
+              本局总盈亏 {totalNet > 0 ? '+' : ''}
               {totalNet.toLocaleString()}
             </span>
             <button className="btn btn-again" onClick={() => void restartGame()}>

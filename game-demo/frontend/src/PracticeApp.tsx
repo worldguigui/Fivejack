@@ -11,6 +11,8 @@ import StartOverlay from './components/StartOverlay'
 import SettlementBanner from './components/SettlementBanner'
 import { useGameLoop } from './hooks/useGameLoop'
 import { useGameStore } from './game/store'
+import { api } from './api/client'
+import { useOnlineStore } from './online/store'
 
 /**
  * 自适应卡宽：根据手牌组数与视口尺寸计算，保证所有面板
@@ -61,12 +63,13 @@ function HandsZone() {
   )
 }
 
-/** 练习模式（单人，原样保留的并行栈；ADR-0001）。 */
+/** 练习模式（单人）：独立游戏内筹码；退出时由服务端结算补充负余额账号。 */
 export default function PracticeApp({ onExit }: { onExit: () => void }) {
   const view = useGameStore((s) => s.view)
   const hit = useGameStore((s) => s.hit)
   const stand = useGameStore((s) => s.stand)
   const [shaking, setShaking] = useState(false)
+  const [exiting, setExiting] = useState(false)
 
   useGameLoop()
 
@@ -100,10 +103,28 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
     return () => window.removeEventListener('keydown', onKey)
   }, [onKey])
 
+  // 退出：先请求服务端执行一次退出结算（幂等），同步最新账号余额后回大厅
+  const exitPractice = async () => {
+    if (exiting) return
+    setExiting(true)
+    try {
+      const result = await api.practiceExit()
+      useOnlineStore.setState({ balance: result.balance })
+      if (result.replenished > 0) {
+        useOnlineStore.setState({
+          notice: { text: `单人模式结算：账号负余额已补充 ${result.replenished} 筹码`, seq: Date.now() },
+        })
+      }
+    } catch {
+      /* 匿名/未登录等场景：无结算，直接返回 */
+    }
+    onExit()
+  }
+
   return (
     <div className={`app${shaking ? ' is-shaking' : ''}`}>
       <EffectsCanvas />
-      <button className="btn-ghost practice-back" onClick={onExit}>← 返回大厅</button>
+      <button className="btn-ghost practice-back" disabled={exiting} onClick={() => void exitPractice()}>← 返回大厅</button>
       <div className="table-felt">
         <TopBar />
         <div className="dealer-row">

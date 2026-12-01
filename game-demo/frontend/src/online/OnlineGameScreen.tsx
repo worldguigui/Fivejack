@@ -4,24 +4,22 @@ import type { CardView, HandView, PlayerView } from '../game/types'
 import { useOnlineStore } from './store'
 
 const STATUS_TEXT: Record<string, string> = {
-  ACTIVE: '操作中',
-  STOOD: '已停牌',
+  PLAYING: '操作中',
+  STAND: '已停牌',
   FIVE_DRAGON: '五小龙',
-  JACK: '黑杰克',
-  BUSTED: '爆牌',
+  JACK: 'Jack',
+  BUST: '爆牌',
 }
 
 const OUTCOME_TEXT: Record<string, string> = {
-  JACK_WIN: '黑杰克 ×4',
-  FIVE_DRAGON_WIN: '五小龙',
+  JACK_WIN: 'Jack +400',
   WIN: '胜',
   LOSE: '负',
   PUSH: '平',
-  BUST_LOSS: '爆牌',
 }
 
 function outcomeKind(outcome: string): 'win' | 'lose' | 'push' {
-  if (outcome === 'WIN' || outcome === 'JACK_WIN' || outcome === 'FIVE_DRAGON_WIN') return 'win'
+  if (outcome === 'WIN' || outcome === 'JACK_WIN') return 'win'
   if (outcome === 'PUSH') return 'push'
   return 'lose'
 }
@@ -36,15 +34,15 @@ function Cards({ cards, w }: { cards: CardView[]; w: number }) {
   )
 }
 
-/** 本地倒计时（服务端只给截止时刻，前端自行滴答）。 */
-function CountdownBar({ deadlineEpochMs }: { deadlineEpochMs: number }) {
+/** 本地倒计时（服务端只给截止时刻与窗口时长，前端自行滴答）。 */
+function CountdownBar({ deadlineEpochMs, durationMs }: { deadlineEpochMs: number; durationMs: number }) {
   const [remaining, setRemaining] = useState(() => Math.max(0, deadlineEpochMs - Date.now()))
   useEffect(() => {
     const t = window.setInterval(() => setRemaining(Math.max(0, deadlineEpochMs - Date.now())), 300)
     return () => window.clearInterval(t)
   }, [deadlineEpochMs])
   if (remaining <= 0) return <div className="prompt-line">已超时，自动停牌…</div>
-  const pct = Math.min(100, (remaining / 90000) * 100)
+  const pct = Math.min(100, (remaining / Math.max(durationMs, 1)) * 100)
   return (
     <div className="countdown-bar">
       <i style={{ width: `${pct}%` }} />
@@ -52,7 +50,13 @@ function CountdownBar({ deadlineEpochMs }: { deadlineEpochMs: number }) {
   )
 }
 
-function OppCard({ p }: { p: PlayerView }) {
+/** 他人手牌状态行（爆牌/五小龙已由服务端脱敏为 STAND，这里如实展示）。 */
+function handStatusText(h: HandView): string {
+  const mult = h.multiplier === null ? '' : ` · ×${h.multiplier}`
+  return `${h.visiblePoints} 点 · ${STATUS_TEXT[h.status] ?? h.status}${mult}`
+}
+
+function OppCard({ p, onCompare, canCompare }: { p: PlayerView; onCompare?: (handId: string) => void; canCompare?: boolean }) {
   return (
     <div className="opp-card">
       <div className="opp-name">{p.name}</div>
@@ -60,9 +64,18 @@ function OppCard({ p }: { p: PlayerView }) {
         {p.hands.map((h: HandView) => (
           <div key={h.id} className="opp-hand">
             <Cards cards={h.cards} w={30} />
-            <span className="pts">
-              {h.visiblePoints} 点 · {STATUS_TEXT[h.status] ?? h.status}
-            </span>
+            <span className="pts">{handStatusText(h)}</span>
+            {canCompare && !h.settled && h.status !== 'PLAYING' && onCompare && (
+              <button className="btn-ghost" style={{ marginLeft: 6, fontSize: 12 }} onClick={() => onCompare(h.id)}>
+                比点
+              </button>
+            )}
+            {h.result && (
+              <span className={`outcome-tag ${outcomeKind(h.result.outcome)}`} style={{ marginLeft: 6 }}>
+                {OUTCOME_TEXT[h.result.outcome] ?? h.result.outcome} {h.result.playerDelta > 0 ? '+' : ''}
+                {h.result.playerDelta}
+              </span>
+            )}
           </div>
         ))}
       </div>
@@ -70,7 +83,7 @@ function OppCard({ p }: { p: PlayerView }) {
   )
 }
 
-/** 网络对局桌面：庄家区 + 对手一览 + 自己的手牌与操作 + 庄家决策条。 */
+/** 网络对局桌面：庄家区 + 对手一览 + 自己的手牌与操作 + 庄家决策/比点操作。 */
 export default function OnlineGameScreen() {
   const room = useOnlineStore((s) => s.room)
   const game = useOnlineStore((s) => s.game)
@@ -81,7 +94,8 @@ export default function OnlineGameScreen() {
   const hit = useOnlineStore((s) => s.hit)
   const stand = useOnlineStore((s) => s.stand)
   const dealerChoose = useOnlineStore((s) => s.dealerChoose)
-  const startRound = useOnlineStore((s) => s.startRound)
+  const dealerCompare = useOnlineStore((s) => s.dealerCompare)
+  const rematch = useOnlineStore((s) => s.rematch)
   const leaveRoom = useOnlineStore((s) => s.leaveRoom)
 
   if (!room || !game) return null
@@ -90,15 +104,22 @@ export default function OnlineGameScreen() {
   const isHumanDealer = game.humanDealerId === uid
   const opponents = (game.tablePlayers ?? []).filter((p) => p.id !== uid)
   const ownHands = game.player?.hands ?? []
-  const myActiveHands = ownHands.filter((h) => h.status === 'ACTIVE')
+  const myActiveHands = ownHands.filter((h) => h.status === 'PLAYING')
   const phase = game.phase
+  const candidates = isHumanDealer ? (game.compareCandidates ?? []) : []
 
   const prompt = isHouseViewer
     ? phase === 'DEALER_TURN'
       ? isHumanDealer
-        ? '请选择庄家操作：抽牌 / 停牌（超时由系统接管）'
+        ? '庄家回合：抽牌 / 停牌 / 提前比点（超时由系统接管）'
         : '庄家行动中…'
-      : '等待玩家操作…'
+      : phase === 'OPERATION'
+        ? isHumanDealer && candidates.length > 0
+          ? '玩家操作中：可对已停牌的手牌提前比点'
+          : '等待玩家操作…'
+        : phase === 'SETTLED'
+          ? '本局结算完成'
+          : ''
     : phase === 'OPERATION'
       ? myActiveHands.length > 0
         ? '你的回合：对手牌执行 抽牌 / 停牌'
@@ -115,11 +136,12 @@ export default function OnlineGameScreen() {
           <span className="phase-tag">
             {phase === 'OPERATION' ? '玩家操作' : phase === 'DEALER_TURN' ? '庄家回合' : '已结算'}
           </span>
-          房间 {room.roomId} · 第 {room.round} 局
+          房间 {room.roomId} · 第 {room.round} 局 · 牌堆余 {game.deckRemaining}
         </span>
         <span>
           {!connected && <span className="chip badge-off" style={{ marginRight: 8 }}>重连中…</span>}
           {!isHouseViewer && <span className="chip">{nickname} 筹码 {game.player?.balance ?? balance}</span>}
+          {isHumanDealer && <span className="chip">庄家本局 {game.dealer.roundDelta > 0 ? '+' : ''}{game.dealer.roundDelta}</span>}
           <button className="btn-danger" onClick={leaveRoom}>退出房间</button>
         </span>
       </div>
@@ -136,8 +158,8 @@ export default function OnlineGameScreen() {
           <div style={{ marginTop: 6 }}>
             <span className="points-pill">
               {game.dealer.holeRevealed
-                ? `${game.dealer.fullPoints ?? game.dealer.faceUpPoints} 点`
-                : `${game.dealer.faceUpPoints} 点 + 暗牌`}
+                ? `${game.dealer.fullPoints ?? game.dealer.faceUpPoints} 点 ×${game.dealer.multiplier}`
+                : `暗牌 ×${game.dealer.cardCount} · 倍率 ×${game.dealer.multiplier}`}
             </span>
             {game.dealer.status && (
               <span className="points-pill" style={{ marginLeft: 6 }}>{game.dealer.status}</span>
@@ -155,11 +177,11 @@ export default function OnlineGameScreen() {
         )}
       </div>
 
-      {/* 对手一览（庄家视角下为全部玩家） */}
+      {/* 对手一览（庄家视角下为全部玩家）；人类庄可对已结束操作的手牌提前比点 */}
       {opponents.length > 0 && (
         <div className="opps">
           {opponents.map((p) => (
-            <OppCard key={p.id} p={p} />
+            <OppCard key={p.id} p={p} canCompare={candidates.length > 0} onCompare={dealerCompare} />
           ))}
         </div>
       )}
@@ -170,12 +192,12 @@ export default function OnlineGameScreen() {
           <div className="prompt-line" style={{ marginBottom: 8 }}>{prompt}</div>
           {phase === 'OPERATION' && myActiveHands.length > 0 && game.countdown && (
             <div style={{ marginBottom: 10 }}>
-              <CountdownBar deadlineEpochMs={game.countdown.deadlineEpochMs} />
+              <CountdownBar deadlineEpochMs={game.countdown.deadlineEpochMs} durationMs={game.countdown.durationMs} />
             </div>
           )}
           <div className="own-hands">
             {ownHands.map((h) => (
-              <div key={h.id} className={`own-hand${h.status === 'ACTIVE' && phase === 'OPERATION' ? ' active' : ''}`}>
+              <div key={h.id} className={`own-hand${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}`}>
                 <div className="cards">
                   {h.cards.map((c, i) => (
                     <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
@@ -183,16 +205,16 @@ export default function OnlineGameScreen() {
                 </div>
                 <div className="hand-meta">
                   <span className="points-pill">{h.visiblePoints} 点</span>
-                  <span>×{h.multiplier}</span>
+                  <span>{h.multiplier === null ? '×?' : `×${h.multiplier}`}</span>
                   <span>{STATUS_TEXT[h.status] ?? h.status}</span>
                   {h.result && (
                     <span className={`outcome-tag ${outcomeKind(h.result.outcome)}`}>
-                      {OUTCOME_TEXT[h.result.outcome] ?? h.result.outcome} {h.result.netProfit > 0 ? '+' : ''}
-                      {h.result.netProfit}
+                      {OUTCOME_TEXT[h.result.outcome] ?? h.result.outcome} {h.result.playerDelta > 0 ? '+' : ''}
+                      {h.result.playerDelta}
                     </span>
                   )}
                 </div>
-                {h.status === 'ACTIVE' && phase === 'OPERATION' && (
+                {h.status === 'PLAYING' && phase === 'OPERATION' && (
                   <div className="hand-actions">
                     <button className="btn-gold" onClick={() => hit(h.id)}>抽牌 HIT</button>
                     <button className="btn-ghost" onClick={() => stand(h.id)}>停牌 STAND</button>
@@ -212,24 +234,25 @@ export default function OnlineGameScreen() {
               ownHands.filter((h) => h.result).map((h) => (
                 <div key={h.id} className="line">
                   <span>
-                    手牌 {h.id.split('-').pop()} · {h.visiblePoints} 点 ·{' '}
+                    手牌 {h.id.split('-').pop()} · {h.visiblePoints} 点 · ×{h.result!.playerMultiplier}×庄{h.result!.dealerMultiplier} ·{' '}
                     {OUTCOME_TEXT[h.result!.outcome] ?? h.result!.outcome}
                   </span>
                   <span className={`outcome-tag ${outcomeKind(h.result!.outcome)}`}>
-                    {h.result!.netProfit > 0 ? '+' : ''}{h.result!.netProfit}
+                    {h.result!.playerDelta > 0 ? '+' : ''}{h.result!.playerDelta}
                   </span>
                 </div>
               ))}
             {isHouseViewer && (
               <div className="line">
-                <span>本局庄家镜像战绩</span>
-                <span className="points-pill">可在个人战绩页查看</span>
+                <span>本局庄家盈亏</span>
+                <span className="points-pill">{game.dealer.roundDelta > 0 ? '+' : ''}{game.dealer.roundDelta}</span>
               </div>
             )}
           </div>
+          {/* 结束页统一：庄家与玩家同一组按钮；「再来一局」= 重新快速匹配，不在原房间重开 */}
           <div className="online-row" style={{ marginTop: 12 }}>
-            {room.hostUid === uid && <button className="btn-gold" onClick={startRound}>再来一局</button>}
-            <button className="btn-ghost" onClick={leaveRoom}>离开房间</button>
+            <button className="btn-gold" onClick={rematch}>再来一局（重新匹配）</button>
+            <button className="btn-ghost" onClick={leaveRoom}>回到大厅</button>
           </div>
         </div>
       )}

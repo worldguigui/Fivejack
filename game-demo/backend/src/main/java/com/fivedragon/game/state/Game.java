@@ -28,12 +28,18 @@ public final class Game {
     private GamePhase phase = GamePhase.OPERATION;
     /** 第三轮操作截止时刻（epoch millis），null 表示不限时。练习模式（单玩家）使用。 */
     private Long operationDeadlineMs;
+    /** 第三轮窗口总时长（毫秒），前端倒计时比例渲染用。 */
+    private long operationDurationMs = 0;
     /** 每名玩家各自的第三轮操作截止时刻（联机模式按人计时）。 */
     private final Map<String, Long> playerDeadlines = new LinkedHashMap<>();
+    /** 每名玩家各自的第三轮窗口总时长（毫秒）。 */
+    private final Map<String, Long> playerDurations = new LinkedHashMap<>();
     /** 人类庄家的座位标识（联机模式）；null 表示系统庄。庄家不是玩家，无手牌与余额。 */
     private String humanDealerId;
     /** 本次对局是否已经产生过超时自动停牌。 */
     private boolean operationTimedOut = false;
+    /** 本局庄家余额净变化（人类庄据此入账；系统庄筹码无限，不入账）。 */
+    private long dealerDelta = 0;
 
     public Game(String gameId, Rules rules, long baseBet, Deck deck, Dealer dealer) {
         this.gameId = gameId;
@@ -87,9 +93,24 @@ public final class Game {
         this.operationDeadlineMs = deadlineMs;
     }
 
-    /** 设置某玩家的操作截止时刻（联机模式按人计时）。 */
-    public void setPlayerDeadline(String playerId, long deadlineMs) {
+    public long operationDurationMs() {
+        return operationDurationMs;
+    }
+
+    public void setOperationDurationMs(long operationDurationMs) {
+        this.operationDurationMs = operationDurationMs;
+    }
+
+    /** 设置某玩家的操作截止时刻与窗口总时长（联机模式按人计时）。 */
+    public void setPlayerDeadline(String playerId, long deadlineMs, long durationMs) {
         playerDeadlines.put(playerId, deadlineMs);
+        playerDurations.put(playerId, durationMs);
+    }
+
+    /** 某玩家的窗口总时长；未单独设置时回退到全局时长（练习模式）。 */
+    public long playerDurationMs(String playerId) {
+        Long duration = playerDurations.get(playerId);
+        return duration != null ? duration : operationDurationMs;
     }
 
     /** 某玩家的操作截止时刻；未单独设置时回退到全局截止时刻（练习模式）。 */
@@ -136,6 +157,16 @@ public final class Game {
     /** 记账辅助：玩家余额变动（负数为扣款）。 */
     public void adjustBalance(Player player, long delta) {
         player.addBalance(delta);
+    }
+
+    /** 记账辅助：庄家余额净变化累计（结算时由引擎调用）。 */
+    public void adjustDealerDelta(long delta) {
+        this.dealerDelta += delta;
+    }
+
+    /** 本局庄家余额净变化（人类庄入账依据）。 */
+    public long dealerDelta() {
+        return dealerDelta;
     }
 
     /** 人类庄家的座位标识；null 表示系统庄。 */

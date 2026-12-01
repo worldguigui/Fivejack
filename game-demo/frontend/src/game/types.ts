@@ -1,6 +1,6 @@
 /**
  * 与后端 JSON 契约一一对应的类型定义。
- * 后端是唯一权威：胜负结果、点数、倍率都以服务端快照与事件为准。
+ * 后端是唯一权威：胜负结果、点数、倍率、结算金额都以服务端快照与事件为准。
  */
 
 export interface CardView {
@@ -9,32 +9,30 @@ export interface CardView {
   faceUp: boolean
 }
 
-export type HandOutcome =
-  | 'JACK_WIN'
-  | 'FIVE_DRAGON_WIN'
-  | 'WIN'
-  | 'LOSE'
-  | 'PUSH'
-  | 'BUST_LOSS'
+export type HandOutcome = 'JACK_WIN' | 'WIN' | 'LOSE' | 'PUSH'
 
 export interface HandSettlementView {
   outcome: HandOutcome
-  bet: number
-  payout: number
-  netProfit: number
+  playerMultiplier: number
+  dealerMultiplier: number
+  /** 结算基数金额 = 100×玩家倍率×庄家倍率（Jack 固定 400，平局 0）。 */
+  amount: number
+  /** 本人余额变化（负数为支付）。 */
+  playerDelta: number
   earlyComparison: boolean
   note: string
 }
 
-export type HandStatus = 'ACTIVE' | 'STOOD' | 'FIVE_DRAGON' | 'JACK' | 'BUSTED'
+export type HandStatus = 'PLAYING' | 'STAND' | 'FIVE_DRAGON' | 'JACK' | 'BUST'
 
 export interface HandView {
   id: string
   cards: CardView[]
   visiblePoints: number
-  multiplier: number
+  /** 倍率；他人 5 张未结算手牌为 null（避免泄露爆牌/五小龙）。 */
+  multiplier: number | null
+  /** 已按观察者权限脱敏的状态。 */
   status: HandStatus
-  bet: number
   settled: boolean
   result: HandSettlementView | null
 }
@@ -42,7 +40,8 @@ export interface HandView {
 export interface PlayerView {
   id: string
   name: string
-  balance: number
+  /** 余额仅本人可见（他人为 null）。 */
+  balance: number | null
   hands: HandView[]
 }
 
@@ -51,6 +50,10 @@ export interface DealerView {
   cards: CardView[]
   faceUpPoints: number
   fullPoints: number | null
+  /** 庄家手牌倍率（公开）。 */
+  multiplier: number
+  /** 本局庄家余额净变化（公开，可由结算事件推得）。 */
+  roundDelta: number
   cardCount: number
   holeRevealed: boolean
   status: string | null
@@ -59,14 +62,16 @@ export interface DealerView {
 export interface CountdownView {
   deadlineEpochMs: number
   remainingMs: number
+  /** 本次窗口总时长（60 秒 + 4 秒×组数）。 */
+  durationMs: number
   timedOut: boolean
 }
 
 export interface RulesView {
   bustLimit: number
   fiveDragonCardCount: number
-  fiveDragonBonusMultiplier: number
-  jackMultiplier: number
+  baseBet: number
+  jackFixedBonus: number
   minHands: number
   maxHands: number
   withJokers: boolean
@@ -82,10 +87,14 @@ export interface GameView {
   player: PlayerView
   countdown: CountdownView | null
   eventCursor: number
+  /** 牌堆剩余数量（公开信息）。 */
+  deckRemaining: number
   /** 桌上全部玩家（联机模式；他人手牌只含明牌）。练习模式为 undefined。 */
   tablePlayers?: PlayerView[]
   /** 人类庄家的座位标识；null 表示系统庄。 */
   humanDealerId?: string | null
+  /** 庄家可提前比点的手牌 id（仅人类庄观察者非空）。 */
+  compareCandidates?: string[]
   newEvents: GameEvent[]
 }
 
@@ -106,16 +115,16 @@ export type GameEvent =
   | { type: 'MultiplierChanged'; handId: string; oldValue: number; newValue: number; reason: string }
   | { type: 'HandStood'; handId: string; byTimeout: boolean }
   | { type: 'HandBusted'; handId: string; points: number }
-  | { type: 'JackFormed'; handId: string; multiplier: number }
+  | { type: 'JackFormed'; handId: string; bonus: number }
   | { type: 'FiveDragonFormed'; handId: string; multiplier: number; points: number }
   | { type: 'OperationTimedOut'; occurredAtMs: number; playerId?: string }
-  | { type: 'DealerHoleRevealed'; card: Card; total: number }
+  | { type: 'DealerHoleRevealed'; total: number }
   | { type: 'DealerDrew'; card: Card; total: number }
   | { type: 'DealerStood'; total: number }
   | { type: 'DealerBusted'; total: number }
   | { type: 'DealerFiveDragon'; total: number }
   | { type: 'DealerBlackjack'; total: number }
-  | { type: 'HandSettled'; handId: string; outcome: HandOutcome; bet: number; payout: number; netProfit: number; multiplier: number; earlyComparison: boolean; note: string }
+  | { type: 'HandSettled'; handId: string; outcome: HandOutcome; playerMultiplier: number; dealerMultiplier: number; amount: number; playerDelta: number; dealerDelta: number; earlyComparison: boolean; note: string }
   | { type: 'BalanceChanged'; playerId: string; oldBalance: number; newBalance: number; delta: number; reason: string }
   | { type: 'DeckReshuffled' }
 
@@ -128,7 +137,6 @@ export interface DisplayCard {
 
 export interface HandDisplay {
   id: string
-  bet: number
   cards: DisplayCard[]
   points: number
   multiplier: number
@@ -143,6 +151,7 @@ export interface DealerDisplay {
   cards: DisplayCard[]
   faceUpPoints: number
   fullPoints: number | null
+  multiplier: number
   holeRevealed: boolean
   status: string | null
 }

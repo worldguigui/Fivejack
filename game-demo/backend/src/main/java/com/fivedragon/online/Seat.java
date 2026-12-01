@@ -4,7 +4,7 @@ import com.fivedragon.game.action.TableConfig;
 
 /**
  * 房间座位（内存态）。玩家与（可选的）人类庄家共用；
- * 庄家座位 handCount 恒为 0，balance 恒为 0。
+ * 庄家座位 handCount 恒为 0，balance 为其账号真实余额（筹码属于账号，§16.3）。
  */
 public final class Seat {
 

@@ -13,19 +13,32 @@ import com.fivedragon.application.view.PlayerView;
 import com.fivedragon.application.view.RulesView;
 import com.fivedragon.game.card.Card;
 import com.fivedragon.game.event.GameEvent;
+import com.fivedragon.game.event.BalanceChanged;
 import com.fivedragon.game.event.CardDealt;
 import com.fivedragon.game.event.CardRevealed;
+import com.fivedragon.game.event.FiveDragonFormed;
+import com.fivedragon.game.event.HandBusted;
+import com.fivedragon.game.event.MultiplierChanged;
 import com.fivedragon.game.hand.DealtCard;
 import com.fivedragon.game.hand.Hand;
+import com.fivedragon.game.hand.HandStatus;
 import com.fivedragon.game.state.Game;
 import com.fivedragon.game.state.GamePhase;
 
 /**
  * 游戏视图工厂：把引擎内部状态投影为指定观察者可见的快照。
  *
- * <p>核心职责：隐藏信息过滤——
- * 玩家可以看到自己手牌的暗牌；其他牌组（庄家暗牌）在揭开前不可见。
- * 事件流同样按此规则过滤（暗牌事件的 card 置 null，前端渲染牌背）。</p>
+ * <p>核心职责：信息权限过滤——
+ * <ul>
+ *   <li>玩家可看到自己手牌的暗牌；他人未结算手牌只有明牌；</li>
+ *   <li>他人未结算手牌的爆牌/五小龙状态一律显示为 STAND（不泄露）；</li>
+ *   <li>他人未结算的 5 张手牌倍率隐藏（8x/12x 会区分爆牌与五小龙）；</li>
+ *   <li>玩家余额仅本人可见（Jack 等即时结算会改余额，公开余额会间接泄露）；</li>
+ *   <li>已结算的手牌全场公开完整牌面与结算结果（比点即揭牌）；</li>
+ *   <li>庄家暗牌在揭开前对所有人隐藏（人类庄除外，可随时查看自己的暗牌）。</li>
+ * </ul>
+ * 事件流按同样的规则过滤：无权信息要么置 null、要么整条剔除，
+ * 保证错误码之外的任何字段都不会泄露隐藏牌面。</p>
  */
 public final class GameViewFactory {
 
@@ -34,7 +47,10 @@ public final class GameViewFactory {
         List<GameEvent> rawEvents = game.eventsSince((int) Math.max(0, sinceEventIndex));
         List<GameEvent> visibleEvents = new ArrayList<>();
         for (GameEvent event : rawEvents) {
-            visibleEvents.add(filterEvent(game, event, viewerId));
+            GameEvent filtered = filterEvent(game, event, viewerId);
+            if (filtered != null) {
+                visibleEvents.add(filtered);
+            }
         }
 
         // 观察者本人视图：观察者是庄家座位（不是玩家）时为 null，不泄露任何玩家完整手牌。
@@ -51,52 +67,118 @@ public final class GameViewFactory {
         CountdownView countdown = null;
         if (game.phase() == GamePhase.OPERATION && deadline != null) {
             long remaining = Math.max(0, deadline - nowMs);
-            countdown = new CountdownView(deadline, remaining, game.isOperationTimedOut());
+            countdown = new CountdownView(deadline, remaining,
+                    game.playerDurationMs(viewerId), game.isOperationTimedOut());
         }
 
+        boolean dealerViewer = viewerId != null && viewerId.equals(game.humanDealerId());
         return new GameView(
                 game.gameId(),
                 game.phase(),
                 game.baseBet(),
                 new RulesView(game.rules().bustLimit(), game.rules().fiveDragonCardCount(),
-                        game.rules().fiveDragonBonusMultiplier(), game.rules().jackMultiplier(),
+                        game.rules().baseBet(), game.rules().jackFixedBonus(),
                         game.rules().minHands(), game.rules().maxHands(), game.rules().withJokers()),
                 viewerId,
                 toDealerView(game, viewerId),
                 player,
                 countdown,
                 game.events().size(),
+                game.deck().remaining(),
                 tablePlayers,
                 game.humanDealerId(),
+                dealerViewer ? candidates(game) : List.of(),
                 visibleEvents
         );
     }
 
-    /** 事件级信息过滤：观察者无权看到的暗牌，牌面置 null。 */
+    /**
+     * 庄家可提前比点的候选手牌（仅人类庄观察者可见；id 本身不含隐藏信息）。
+     * 判定规则集中在 {@link Hand#isCompareEligible()}，与引擎共用同一实现。
+     */
+    private List<String> candidates(Game game) {
+        List<String> ids = new ArrayList<>();
+        for (Hand hand : game.allHands()) {
+            if (hand.isCompareEligible()) {
+                ids.add(hand.id());
+            }
+        }
+        return ids;
+    }
+
+    // ------------------------------------------------------------------
+    // 事件级信息过滤：无权信息置 null 或整条剔除
+    // ------------------------------------------------------------------
+
     private GameEvent filterEvent(Game game, GameEvent event, String viewerId) {
         if (event instanceof CardDealt(String handId, String ownerId, Card card, boolean faceUp)) {
-            if (!faceUp && !ownerId.equals(viewerId)) {
+            if (!faceUp && !canSeeHand(game, handId, viewerId)) {
                 return new CardDealt(handId, ownerId, null, false);
             }
             return event;
         }
         if (event instanceof CardRevealed(String handId, int cardIndex, Card card)) {
-            // 庄家揭暗牌是公开事件；玩家自己暗牌的提前可见事件只对自己的观察者开放。
-            if (handId.equals("dealer") || ownerIdOf(game, handId).equals(viewerId)) {
+            // 揭牌事件：庄家揭牌是公开事件；玩家暗牌的提前可见只对自己（或已结算后全场）开放。
+            if (canSeeHand(game, handId, viewerId)) {
                 return event;
             }
             return new CardRevealed(handId, cardIndex, null);
         }
+        if (event instanceof BalanceChanged(String playerId, long oldBalance, long newBalance,
+                                             long delta, String reason)) {
+            // 余额仅本人可见：Jack 即时结算等余额变化对他人不可见。
+            return playerId.equals(viewerId) ? event : null;
+        }
+        if (event instanceof HandBusted(String handId, int points)) {
+            // 爆牌状态不得向庄家泄露：结算前只有拥有者可见。
+            return canSeeHand(game, handId, viewerId) ? event : null;
+        }
+        if (event instanceof FiveDragonFormed(String handId, int multiplier, int points)) {
+            // 五小龙（≤21 点）同样不向庄家提前泄露。
+            return canSeeHand(game, handId, viewerId) ? event : null;
+        }
+        if (event instanceof MultiplierChanged(String handId, int oldValue, int newValue, String reason)) {
+            // 5 张未结算手牌的倍率区分爆牌(8x)/五小龙(12x)，非拥有者整条剔除。
+            if (!isDealerHand(game, handId) && !canSeeHand(game, handId, viewerId)) {
+                Hand hand = handOf(game, handId);
+                if (hand != null && hand.cardCount() >= game.rules().fiveDragonCardCount()
+                        && !hand.isSettled()) {
+                    return null;
+                }
+            }
+            return event;
+        }
         return event;
     }
 
-    private String ownerIdOf(Game game, String handId) {
+    /** 观察者是否可以查看该组手牌的完整牌面（含暗牌）。 */
+    private boolean canSeeHand(Game game, String handId, String viewerId) {
+        if (isDealerHand(game, handId)) {
+            // 庄家暗牌：公开揭开，或观察者就是人类庄本人。
+            return game.dealer().isHoleRevealed()
+                    || (viewerId != null && viewerId.equals(game.humanDealerId()));
+        }
+        Hand hand = handOf(game, handId);
+        if (hand == null) {
+            return false;
+        }
+        return hand.ownerId().equals(viewerId) || hand.isSettled();
+    }
+
+    private boolean isDealerHand(Game game, String handId) {
+        return game.dealer().hand().id().equals(handId);
+    }
+
+    private Hand handOf(Game game, String handId) {
         return game.allHands().stream()
                 .filter(h -> h.id().equals(handId))
-                .map(Hand::ownerId)
                 .findFirst()
-                .orElse("dealer");
+                .orElse(null);
     }
+
+    // ------------------------------------------------------------------
+    // 状态快照投影
+    // ------------------------------------------------------------------
 
     private PlayerView toPlayerView(Game game, com.fivedragon.game.player.Player p) {
         List<HandView> hands = new ArrayList<>();
@@ -106,30 +188,47 @@ public final class GameViewFactory {
         return new PlayerView(p.id(), p.name(), p.balance(), hands);
     }
 
-    /** 桌上玩家视图：观察者本人看到完整手牌，其他人只能看到明牌。 */
+    /** 桌上玩家视图：观察者本人看到完整手牌与余额，其他人只能看到明牌。 */
     private PlayerView toTablePlayerView(Game game, com.fivedragon.game.player.Player p, String viewerId) {
         boolean isSelf = p.id().equals(viewerId);
         List<HandView> hands = new ArrayList<>();
         for (Hand hand : p.hands()) {
             hands.add(toHandView(game, hand, isSelf));
         }
-        return new PlayerView(p.id(), p.name(), p.balance(), hands);
+        return new PlayerView(p.id(), p.name(), isSelf ? Long.valueOf(p.balance()) : null, hands);
     }
 
-    private HandView toHandView(Game game, Hand hand, boolean owner) {
+    private HandView toHandView(Game game, Hand hand, boolean isSelf) {
+        boolean canSeeAll = isSelf || hand.isSettled();
         List<CardView> cards = new ArrayList<>();
         for (DealtCard dealt : hand.cards()) {
-            cards.add(toCardView(dealt, owner));
+            cards.add(toCardView(dealt, canSeeAll));
         }
-        int visiblePoints = owner
+        int visiblePoints = canSeeAll
                 ? hand.totalPoints(game.rules())
                 : hand.faceUpPoints(game.rules());
+
+        // 状态脱敏：他人未结算手牌的 BUST/FIVE_DRAGON 一律显示为 STAND（不泄露 ≤21 与爆牌）。
+        HandStatus status = hand.status();
+        if (!canSeeAll && status == HandStatus.BUST) {
+            status = HandStatus.STAND;
+        } else if (!canSeeAll && status == HandStatus.FIVE_DRAGON) {
+            status = HandStatus.STAND;
+        }
+
+        // 倍率脱敏：5 张未结算手牌的 8x/12x 区分爆牌与五小龙，非拥有者隐藏。
+        Integer multiplier = hand.multiplier();
+        if (!canSeeAll && hand.cardCount() >= game.rules().fiveDragonCardCount() && !hand.isSettled()) {
+            multiplier = null;
+        }
+
         HandSettlementView result = hand.settlement() == null ? null : new HandSettlementView(
-                hand.settlement().outcome(), hand.settlement().bet(), hand.settlement().payout(),
-                hand.settlement().netProfit(), hand.settlement().earlyComparison(),
+                hand.settlement().outcome(), hand.settlement().playerMultiplier(),
+                hand.settlement().dealerMultiplier(), hand.settlement().amount(),
+                hand.settlement().playerDelta(), hand.settlement().earlyComparison(),
                 hand.settlement().note());
-        return new HandView(hand.id(), cards, visiblePoints, hand.multiplier(),
-                hand.status(), hand.bet(), hand.isSettled(), result);
+        return new HandView(hand.id(), cards, visiblePoints, multiplier, status,
+                hand.isSettled(), result);
     }
 
     /** 庄家视图：暗牌对所有人隐藏，直到公开揭开；人类庄家例外（随时可看自己的暗牌）。 */
@@ -144,14 +243,15 @@ public final class GameViewFactory {
         }
         String status = null;
         if (game.dealer().isBusted()) {
-            status = "BUSTED";
+            status = "BUST";
         } else if (game.dealer().isFiveDragon()) {
             status = "FIVE_DRAGON";
         } else if (game.dealer().isStoodFinal()) {
-            status = "STOOD";
+            status = "STAND";
         }
         return new DealerView(hand.id(), cards, hand.faceUpPoints(game.rules()),
-                canSee ? hand.totalPoints(game.rules()) : null,
+                canSee ? Integer.valueOf(hand.totalPoints(game.rules())) : null,
+                hand.multiplier(), game.dealerDelta(),
                 hand.cardCount(), revealed, status);
     }
 

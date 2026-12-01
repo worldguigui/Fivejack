@@ -6,8 +6,9 @@ import { useGameStore } from '../game/store'
 import type { HandDisplay, HandSettlementView } from '../game/types'
 
 const STATUS_LABELS: Record<string, string> = {
-  STOOD: '待比点',
-  BUSTED: '爆 牌',
+  PLAYING: '操作中',
+  STAND: '待比点',
+  BUST: '爆 牌',
   FIVE_DRAGON: '五小龙',
   JACK: 'J A C K',
 }
@@ -15,17 +16,13 @@ const STATUS_LABELS: Record<string, string> = {
 function resultStamp(result: HandSettlementView): { text: string; cls: string } | null {
   switch (result.outcome) {
     case 'WIN':
-      return { text: `胜 +${result.netProfit}`, cls: 'stamp-win' }
-    case 'FIVE_DRAGON_WIN':
-      return { text: `五小龙 +${result.netProfit}`, cls: 'stamp-dragon' }
+      return { text: `胜 +${result.playerDelta}`, cls: 'stamp-win' }
     case 'JACK_WIN':
-      return { text: `JACK +${result.netProfit}`, cls: 'stamp-jack' }
+      return { text: `JACK +${result.playerDelta}`, cls: 'stamp-jack' }
     case 'LOSE':
-      return { text: `负 ${result.netProfit}`, cls: 'stamp-lose' }
-    case 'BUST_LOSS':
-      return { text: `爆牌 ${result.netProfit}`, cls: 'stamp-lose' }
+      return { text: `负 ${result.playerDelta}`, cls: 'stamp-lose' }
     case 'PUSH':
-      return { text: '退款', cls: 'stamp-push' }
+      return { text: '平局', cls: 'stamp-push' }
     default:
       return null
   }
@@ -63,7 +60,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
 
   const tier = tierOf(hand.multiplier)
   const selected = selectedId === hand.id
-  const selectable = hand.status === 'ACTIVE' && phase === 'OPERATION'
+  const selectable = hand.status === 'PLAYING' && phase === 'OPERATION'
   const stamp = hand.result ? resultStamp(hand.result) : null
 
   return (
@@ -73,7 +70,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
         'hand-panel',
         `pressure-${tier}`,
         selected ? 'is-selected' : '',
-        hand.status === 'BUSTED' ? 'is-busted' : '',
+        hand.status === 'BUST' ? 'is-busted' : '',
         hand.status === 'FIVE_DRAGON' || hand.status === 'JACK' ? 'is-special' : '',
         selectable ? 'is-selectable' : '',
       ]
@@ -87,7 +84,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
 
       <header className="hand-header">
         <span className="hand-name">第 {index + 1} 组</span>
-        <span className="hand-bet">底注 {hand.bet}</span>
+        <span className="hand-bet">{hand.cards.length} 张</span>
       </header>
 
       <div className="hand-multiplier-row">
@@ -98,7 +95,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 300, damping: 14 }}
         >
-          ×{hand.multiplier}
+          ×{hand.multiplier || '?'}
         </motion.div>
         {hand.points > 0 && (
           <motion.div
@@ -119,7 +116,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
 
       <footer className="hand-footer">
         <AnimatePresence>
-          {hand.status !== 'ACTIVE' && (
+          {hand.status !== 'PLAYING' && (
             <motion.span
               key={hand.status}
               className={`status-ribbon ribbon-${hand.status.toLowerCase()}`}

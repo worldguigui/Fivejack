@@ -12,6 +12,7 @@ import java.util.concurrent.TimeUnit;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fivedragon.application.GameViewFactory;
@@ -26,6 +27,7 @@ import com.fivedragon.game.action.GameRuleException;
 import com.fivedragon.game.action.TableConfig;
 import com.fivedragon.game.card.RandomShuffler;
 import com.fivedragon.game.dealer.ThresholdDealerAi;
+import com.fivedragon.game.event.BalanceChanged;
 import com.fivedragon.game.event.GameEvent;
 import com.fivedragon.game.settlement.PayoutPolicy;
 import com.fivedragon.game.state.Game;
@@ -36,8 +38,16 @@ import com.fivedragon.game.state.Rules;
  * 房间服务：房间状态机 + 对局驱动 + 断线宽限 + 结算落库。
  *
  * <p>并发模型：每个房间一个监视器锁（synchronized on Room），房间之间互不阻塞；
- * 定时清扫线程只负责节奏性动作（按人超时、庄家自动步进、离线宽限），所有状态变更
- * 都先拿房间锁。推送经 {@link SessionRegistry}，会话已并发安全。</p>
+ * 定时清扫线程只负责节奏性动作（按人超时、庄家自动步进、系统庄提前比点、离线宽限），
+ * 所有状态变更都先拿房间锁。推送经 {@link SessionRegistry}，会话已并发安全。</p>
+ *
+ * <p>筹码规则（GAME_DESIGN.md §16.3）：筹码属于账号——庄家与玩家共用同一账号余额；
+ * 结算直接加减、允许负数、不做支付前校验；余额 &lt; 0 禁止参与新 PVP（开局/入座/匹配），
+ * = 0 放行；余额 &gt; 500 不能与系统庄对战（§16.2）。系统庄是 NPC，不入账。</p>
+ *
+ * <p>落库策略：每笔结算事件即时把余额绝对值写库（幂等，崩溃最多丢“尚未结算”的部分，
+ * 而未结算本就没有资金变化）；局末再在单个事务里校正余额并写入战绩，保证
+ * 结算记录与余额变更一致。</p>
  */
 @Service
 public class RoomService {
@@ -46,13 +56,14 @@ public class RoomService {
 
     private static final SecureRandom RANDOM = new SecureRandom();
     private static final String ROOM_ID_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-    private static final long REFILL_BALANCE = 5000;
-    private static final long MIN_BET_BALANCE = 100;
+    /** 与系统庄对战的玩家余额上限（§16.2 已确认）。 */
+    public static final long SYSTEM_DEALER_BALANCE_CAP = 500;
 
     private final UserDao userDao;
     private final RecordDao recordDao;
     private final SessionRegistry registry;
     private final ObjectMapper mapper;
+    private final TransactionTemplate tx;
     private final GameViewFactory viewFactory = new GameViewFactory();
 
     private final Map<String, Room> rooms = new ConcurrentHashMap<>();
@@ -66,12 +77,38 @@ public class RoomService {
             });
 
     public RoomService(UserDao userDao, RecordDao recordDao, SessionRegistry registry,
-                       ObjectMapper mapper) {
+                       ObjectMapper mapper, TransactionTemplate tx) {
         this.userDao = userDao;
         this.recordDao = recordDao;
         this.registry = registry;
         this.mapper = mapper;
+        this.tx = tx;
         sweeper.scheduleWithFixedDelay(this::sweepSafely, 500, 500, TimeUnit.MILLISECONDS);
+    }
+
+    // ------------------------------------------------------------------
+    // PVP 参与资格（GAME_DESIGN.md §16.3：结算时不校验，参与新对局时校验）
+    // ------------------------------------------------------------------
+
+    /** 余额 &lt; 0 禁止参与任何身份的新 PVP；= 0 放行。 */
+    private static void requirePvpEligible(UserRecord user) {
+        if (user.balance() < 0) {
+            throw new GameRuleException(GameRuleException.INVALID_ACTION,
+                    "余额为负（当前 " + user.balance() + "），不能参与 PVP，请先恢复余额");
+        }
+    }
+
+    /** 系统庄桌的玩家余额上限校验（§16.2）：超过 500 不能与固定策略系统庄对战。 */
+    private static void requireSystemDealerEligible(UserRecord user) {
+        if (user.balance() > SYSTEM_DEALER_BALANCE_CAP) {
+            throw new GameRuleException(GameRuleException.INVALID_ACTION,
+                    "余额超过 " + SYSTEM_DEALER_BALANCE_CAP + "，不能与系统庄家对战，请加入人类庄家房间");
+        }
+    }
+
+    /** 该房间是否由系统庄主持（未占用的庄家位由系统庄兜底）。 */
+    private static boolean isSystemDealerRoom(Room room) {
+        return room.dealerSeat() == null;
     }
 
     // ------------------------------------------------------------------
@@ -80,6 +117,7 @@ public class RoomService {
 
     /** 创建房间：创建者自动入座为玩家并成为房主。 */
     public RoomView createRoom(UserRecord user, boolean allowHumanDealer, int handCount) {
+        requirePvpEligible(user);
         if (membership.containsKey(user.uid())) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "已在其他房间中，请先退出");
         }
@@ -102,6 +140,7 @@ public class RoomService {
     /** 凭房号加入房间（对局进行中不可加入；庄家位需开启且空缺）。 */
     public RoomView joinRoom(UserRecord user, String roomId, TableConfig.SeatRole role,
                              int handCount) {
+        requirePvpEligible(user);
         if (membership.containsKey(user.uid())) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "已在其他房间中，请先退出");
         }
@@ -124,11 +163,17 @@ public class RoomService {
                 if (room.dealerSeat() != null) {
                     throw new GameRuleException(GameRuleException.INVALID_ACTION, "庄家位已被占用");
                 }
-            } else if (room.playerSeats().size() >= (room.isAllowHumanDealer() ? 4 : 5)) {
-                throw new GameRuleException(GameRuleException.INVALID_ACTION, "玩家座位已满");
+            } else {
+                if (room.playerSeats().size() >= (room.isAllowHumanDealer() ? 4 : 5)) {
+                    throw new GameRuleException(GameRuleException.INVALID_ACTION, "玩家座位已满");
+                }
+                // 仅无庄家位的房间（必然由系统庄主持）在入座时校验 500 上限；
+                // 开启庄家位的房间尚待人类庄入座，开局门禁（startRoundInternal）兜底。
+                if (!room.isAllowHumanDealer()) {
+                    requireSystemDealerEligible(user);
+                }
             }
-            room.seats().add(new Seat(user.uid(), user.nickname(), role, hands,
-                    role == TableConfig.SeatRole.DEALER ? 0 : user.balance()));
+            room.seats().add(new Seat(user.uid(), user.nickname(), role, hands, user.balance()));
             membership.put(user.uid(), room.roomId());
             broadcastRoom(room);
             return roomView(room);
@@ -148,11 +193,15 @@ public class RoomService {
             }
             if (room.status() == Room.Status.PLAYING) {
                 seat.setOnline(false);
+                onSeatOffline(room, seat);
                 broadcastRoom(room);
                 return;
             }
             removeSeat(room, seat);
             broadcastRoom(room);
+            // 退出即同步最新账号余额（无需刷新页面/重新登录）
+            syncBalance(user.uid(), userDao.findByUid(user.uid())
+                    .map(UserRecord::balance).orElse(0L));
         }
     }
 
@@ -205,6 +254,11 @@ public class RoomService {
         }
         synchronized (room) {
             Game game = requireGame(room);
+            Seat seat = room.seatOf(user.uid());
+            if (seat == null || !seat.isOnline()) {
+                // 断线期间不允许提交操作（§12.2）；半开连接的残留请求在此被拒。
+                throw new GameRuleException(GameRuleException.INVALID_ACTION, "连接已断开，重连后再操作");
+            }
             if (!"HIT".equals(actionType) && !"STAND".equals(actionType)) {
                 throw new GameRuleException(GameRuleException.INVALID_ACTION,
                         "未知操作类型: " + actionType);
@@ -213,6 +267,7 @@ public class RoomService {
                     ? room.engine().playerHit(user.uid(), handId)
                     : room.engine().playerStand(user.uid(), handId);
             fanout(room, produced);
+            persistBalanceEvents(room, produced);
             if (game.phase() == GamePhase.SETTLED) {
                 settle(room);
             }
@@ -227,9 +282,7 @@ public class RoomService {
         }
         synchronized (room) {
             Game game = requireGame(room);
-            if (game.humanDealerId() == null || !game.humanDealerId().equals(user.uid())) {
-                throw new GameRuleException(GameRuleException.INVALID_ACTION, "你不是本桌庄家");
-            }
+            requireHumanDealer(room, game, user);
             if (game.phase() != GamePhase.DEALER_TURN) {
                 throw new GameRuleException(GameRuleException.PHASE_NOT_ALLOWED, "当前不是庄家回合");
             }
@@ -243,9 +296,39 @@ public class RoomService {
             }
             GameEngine.DealerStepResult result = room.engine().dealerStep(resolved);
             fanout(room, result.events());
+            persistBalanceEvents(room, result.events());
             if (result.dealerDone()) {
                 settle(room);
             }
+        }
+    }
+
+    /**
+     * 人类庄家的提前比点：指定一组已结束操作、尚未结算的手牌。
+     * 第三轮（玩家操作阶段）即可对已停牌手牌比点，无需等到全员结束操作或庄家回合。
+     */
+    public void dealerCompare(UserRecord user, String handId) {
+        Room room = locateRoom(user.uid());
+        if (room == null) {
+            throw new GameRuleException(GameRuleException.GAME_FINISHED, "不在房间中");
+        }
+        synchronized (room) {
+            Game game = requireGame(room);
+            requireHumanDealer(room, game, user);
+            if (game.phase() == GamePhase.DEALER_TURN
+                    && room.dealerDeadlineMs() > 0
+                    && System.currentTimeMillis() > room.dealerDeadlineMs()) {
+                throw new GameRuleException(GameRuleException.PHASE_NOT_ALLOWED, "庄家决策已超时，由系统接管");
+            }
+            List<GameEvent> produced = room.engine().dealerCompare(handId);
+            fanout(room, produced);
+            persistBalanceEvents(room, produced);
+        }
+    }
+
+    private static void requireHumanDealer(Room room, Game game, UserRecord user) {
+        if (game.humanDealerId() == null || !game.humanDealerId().equals(user.uid())) {
+            throw new GameRuleException(GameRuleException.INVALID_ACTION, "你不是本桌庄家");
         }
     }
 
@@ -272,7 +355,7 @@ public class RoomService {
         }
     }
 
-    /** WS 断开后调用：标记离线；宽限内的重连由 onConnected 恢复。 */
+    /** WS 断开后调用：标记离线并执行断线规则（玩家自动停牌 / 庄家 AI 接管）。 */
     public void onDisconnected(String uid) {
         Room room = locateRoom(uid);
         if (room == null) {
@@ -284,15 +367,38 @@ public class RoomService {
                 return;
             }
             seat.setOnline(false);
+            onSeatOffline(room, seat);
             broadcastRoom(room);
         }
     }
 
-    /** 供匹配服务组桌：按座位直接建房并立即开局（跳过房主校验）。 */
+    /** 断线规则（§12.2/§12.3）：玩家 PLAYING 手牌立即自动 STAND；庄家立即由系统 AI 接管。 */
+    private void onSeatOffline(Room room, Seat seat) {
+        Game game = room.engine() == null ? null : room.engine().game();
+        if (game == null || room.status() != Room.Status.PLAYING) {
+            return;
+        }
+        if (seat.role() == TableConfig.SeatRole.PLAYER && game.phase() == GamePhase.OPERATION) {
+            List<GameEvent> produced = room.engine().forcePlayerTimeout(seat.uid());
+            fanout(room, produced);
+            if (game.phase() == GamePhase.SETTLED) {
+                settle(room);
+            }
+            return;
+        }
+        if (game.humanDealerId() != null && game.humanDealerId().equals(seat.uid())
+                && game.phase() == GamePhase.DEALER_TURN) {
+            // 庄家断线：把决策窗口截止时刻拨到当前，清扫线程随即让系统 AI 接管（§12.3）。
+            room.stampDealerDeadline(System.currentTimeMillis());
+        }
+    }
+
+    /** 供匹配服务组桌：按座位直接建房并立即开局（跳过房主校验）。每局独立 Room ID，结算后销毁运行时。 */
     public Room createSystemRoom(List<Seat> seats, boolean allowHumanDealer) {
         String hostUid = seats.get(0).uid();
         Room room = new Room(generateRoomId(), hostUid, allowHumanDealer,
                 System.currentTimeMillis());
+        room.setMatched(true);
         room.seats().addAll(seats);
         for (Seat seat : seats) {
             membership.put(seat.uid(), room.roomId());
@@ -306,7 +412,7 @@ public class RoomService {
     }
 
     // ------------------------------------------------------------------
-    // 清扫：按人超时、庄家自动步进、离线宽限（全部先拿房间锁）
+    // 清扫：按人超时、庄家自动步进与提前比点、离线宽限（全部先拿房间锁）
     // ------------------------------------------------------------------
 
     private void sweepSafely() {
@@ -330,7 +436,7 @@ public class RoomService {
     private void sweepRoom(Room room, long now) {
         Game game = room.engine() == null ? null : room.engine().game();
 
-        // 1) 第三轮按人超时（在线与否都照常执行——断线照常超时规则）
+        // 1) 第三轮按人超时（在线与否都照常执行——断线已在 onDisconnected 即时停牌，此处兜底）
         if (game != null && game.phase() == GamePhase.OPERATION) {
             for (Seat seat : room.playerSeats()) {
                 Long deadline = game.playerDeadline(seat.uid());
@@ -342,20 +448,34 @@ public class RoomService {
             game = room.engine().game();
         }
 
-        // 2) 庄家回合：盖戳 + 自动步进（系统庄立即步进；人类庄超时后由 AI 接管）
+        // 2) 庄家回合：盖戳 + 自动步进（系统庄立即步进；人类庄超时/断线后由 AI 接管）
         if (game != null && game.phase() == GamePhase.DEALER_TURN) {
             if (room.dealerDeadlineMs() == 0) {
-                room.stampDealerDeadline(now + room.operationSeconds() * 1000L);
+                room.stampDealerDeadline(now + Room.DEALER_DECISION_SECONDS * 1000L);
             }
             boolean humanDealer = game.humanDealerId() != null;
             boolean dealerAuto = !humanDealer || now >= room.dealerDeadlineMs();
-            if (dealerAuto && now - room.lastDealerStepMs() >= Room.DEALER_STEP_INTERVAL_MS) {
-                GameEngine.DealerStepResult result = room.engine().dealerStep();
-                room.setLastDealerStepMs(now);
-                fanout(room, result.events());
-                if (result.dealerDone()) {
-                    settle(room);
-                    return;
+            if (dealerAuto && humanDealer && !room.isAiTakeoverLogged()) {
+                room.markAiTakeoverLogged();
+                log.info("人类庄超时/断线，系统 AI 接管 room={} dealer={}", room.roomId(), game.humanDealerId());
+            }
+            if (dealerAuto) {
+                // 系统庄（或接管后的 AI）：按 §16.5 随机提前比点约一半，再逐步抽牌。
+                if (!room.isAutoCompared()) {
+                    room.markAutoCompared();
+                    List<GameEvent> compared = room.engine().dealerAutoCompare();
+                    fanout(room, compared);
+                    persistBalanceEvents(room, compared);
+                }
+                if (now - room.lastDealerStepMs() >= Room.DEALER_STEP_INTERVAL_MS) {
+                    GameEngine.DealerStepResult result = room.engine().dealerStep();
+                    room.setLastDealerStepMs(now);
+                    fanout(room, result.events());
+                    persistBalanceEvents(room, result.events());
+                    if (result.dealerDone()) {
+                        settle(room);
+                        return;
+                    }
                 }
             }
         }
@@ -373,14 +493,57 @@ public class RoomService {
         if (seatRemoved) {
             broadcastRoom(room);
         }
+
+        // 4) 匹配房生命周期：结算后的保留窗口（供断线重连恢复最终结果）过后，
+        //    销毁运行时房间（历史战绩已落 game_records，不受影响）。重复清理天然幂等。
+        if (room.isMatched() && room.status() == Room.Status.SETTLED
+                && room.settledAtMs() > 0
+                && now - room.settledAtMs() > Room.SETTLED_RETENTION_MS) {
+            destroyRoom(room);
+        }
+    }
+
+    /** 销毁匹配房的运行时资源（房间对象 + 成员索引）；对局历史记录已持久化，不受影响。 */
+    private void destroyRoom(Room room) {
+        for (Seat seat : room.seats()) {
+            membership.remove(seat.uid(), room.roomId());
+        }
+        rooms.remove(room.roomId());
+        log.info("匹配房已销毁 room={} round={} settledAt={}", room.roomId(), room.round(),
+                room.settledAtMs());
     }
 
     // ------------------------------------------------------------------
     // 内部流转
     // ------------------------------------------------------------------
 
-    /** 开局（等待/结算阶段）：读库取余额、缺注补齐、构建引擎并全员推快照。 */
+    /**
+     * 开局（等待/结算阶段）：读库刷新余额、剔除不具备新局资格的座位
+     * （负余额任意身份；系统庄桌玩家余额超上限），构建引擎并全员推快照。
+     */
     private void startRoundInternal(Room room) {
+        // 资格门禁在开局时再执行一遍：上一局结算可能使余额转负或越过系统庄上限（§16.3）。
+        boolean removed = false;
+        for (Seat seat : new ArrayList<>(room.seats())) {
+            UserRecord fresh = userDao.findByUid(seat.uid()).orElse(null);
+            long balance = fresh != null ? fresh.balance() : 0;
+            boolean ineligible = balance < 0
+                    || (seat.role() == TableConfig.SeatRole.PLAYER && isSystemDealerRoom(room)
+                            && balance > SYSTEM_DEALER_BALANCE_CAP);
+            if (ineligible) {
+                removeSeat(room, seat);
+                notify(seat.uid(), "room.removed",
+                        "余额 " + balance + " 不满足本桌参与条件，已被移出房间");
+                syncBalance(seat.uid(), balance);
+                removed = true;
+            } else {
+                seat.setBalance(balance);
+            }
+        }
+        if (removed) {
+            broadcastRoom(room);
+        }
+
         List<Seat> players = room.playerSeats();
         if (players.isEmpty()) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "至少需要一名玩家才能开局");
@@ -389,47 +552,44 @@ public class RoomService {
         List<TableConfig.SeatConfig> seatConfigs = new ArrayList<>();
         room.balancesBefore().clear();
         for (Seat seat : players) {
-            UserRecord fresh = userDao.findByUid(seat.uid()).orElse(null);
-            long balance = fresh != null ? fresh.balance() : REFILL_BALANCE;
-            if (balance < MIN_BET_BALANCE) {
-                balance = REFILL_BALANCE; // 余额不足一注：自动补充（9.6）
-                userDao.updateBalance(seat.uid(), balance);
-            }
-            seat.setBalance(balance);
-            // 局前余额在扣底注前记录，保证战绩净盈亏含本金（镜像战绩一致）
-            room.balancesBefore().put(seat.uid(), balance);
+            room.balancesBefore().put(seat.uid(), seat.balance());
             seatConfigs.add(new TableConfig.SeatConfig(seat.uid(), seat.nickname(),
-                    TableConfig.SeatRole.PLAYER, seat.handCount(), balance));
+                    TableConfig.SeatRole.PLAYER, seat.handCount(), seat.balance()));
         }
         Seat dealer = room.dealerSeat();
         if (room.isAllowHumanDealer() && dealer != null) {
+            room.balancesBefore().put(dealer.uid(), dealer.balance());
             seatConfigs.add(new TableConfig.SeatConfig(dealer.uid(), dealer.nickname(),
-                    TableConfig.SeatRole.DEALER, 0, 0));
+                    TableConfig.SeatRole.DEALER, 0, dealer.balance()));
         }
 
         GameEngine engine = new GameEngine(Rules.defaults(), new RandomShuffler(),
                 new PayoutPolicy(), new ThresholdDealerAi(), System::currentTimeMillis);
         engine.startTable(new TableConfig(room.baseBet(), room.operationSeconds(), seatConfigs));
 
-        // 底注已在引擎内扣除：把扣除后的余额同步回座位（结算时再落库）。
-        for (Seat seat : players) {
-            engine.game().players().stream()
-                    .filter(p -> p.id().equals(seat.uid())).findFirst()
-                    .ifPresent(p -> seat.setBalance(p.balance()));
+        // 开局发牌阶段即可能产生 Jack 结算：把最新余额同步回座位。
+        for (Seat seat : room.seats()) {
+            if (seat.role() == TableConfig.SeatRole.PLAYER) {
+                engine.game().players().stream()
+                        .filter(p -> p.id().equals(seat.uid())).findFirst()
+                        .ifPresent(p -> seat.setBalance(p.balance()));
+            }
         }
 
         room.setEngine(engine);
+        room.setDealerDeltaPersisted(0);
+        room.setAutoCompared(false);
+        room.setAiTakeoverLogged(false);
         room.incrementRound();
         room.setStatus(Room.Status.PLAYING);
         room.cursors().clear();
-        for (Seat seat : players) {
+        for (Seat seat : room.seats()) {
             room.cursors().put(seat.uid(), 0L);
-        }
-        if (dealer != null && room.isAllowHumanDealer()) {
-            room.cursors().put(dealer.uid(), 0L);
         }
 
         broadcastRoom(room);
+        // 开局阶段已发生的 Jack 结算即时落库（与局中逐笔落库同一口径）。
+        persistBalanceEvents(room, engine.game().events());
         for (Seat seat : room.seats()) {
             if (seat.isOnline()) {
                 sendFullGameView(room, seat.uid());
@@ -437,36 +597,89 @@ public class RoomService {
         }
     }
 
-    /** 本局结算：落余额、写战绩、广播房间视图。 */
+    /**
+     * 逐笔余额落库：扫描本批事件的 BalanceChanged，把受影响账号的余额绝对值幂等写库，
+     * 并向对应客户端推送最新账号余额（玩家与庄家同一机制）。
+     */
+    private void persistBalanceEvents(Room room, List<GameEvent> produced) {
+        if (room.engine() == null || produced.isEmpty()) {
+            return;
+        }
+        Game game = room.engine().game();
+        for (GameEvent event : produced) {
+            if (event instanceof BalanceChanged(String playerId, long before, long after,
+                                                long delta, String reason)) {
+                userDao.updateBalance(playerId, after);
+                Seat seat = room.seatOf(playerId);
+                if (seat != null) {
+                    seat.setBalance(after);
+                }
+                syncBalance(playerId, after);
+            }
+        }
+        if (game.humanDealerId() != null) {
+            long dealerDelta = game.dealerDelta();
+            if (dealerDelta != room.dealerDeltaPersisted()) {
+                Seat dealerSeat = room.dealerSeat();
+                if (dealerSeat != null) {
+                    long balance = room.balancesBefore().getOrDefault(dealerSeat.uid(),
+                            dealerSeat.balance()) + dealerDelta;
+                    userDao.updateBalance(dealerSeat.uid(), balance);
+                    dealerSeat.setBalance(balance);
+                    syncBalance(dealerSeat.uid(), balance);
+                }
+                room.setDealerDeltaPersisted(dealerDelta);
+            }
+        }
+    }
+
+    /** 统一余额同步：账号余额变化后向对应客户端推送服务端权威值（玩家与庄家同一机制）。 */
+    private void syncBalance(String uid, long balance) {
+        registry.send(uid, envelope("balance.sync", Map.of("balance", balance)));
+    }
+
+    /**
+     * 本局结算：事务内校正余额并写入战绩（战绩与余额一致），广播房间视图。
+     * 幂等：仅在 PLAYING 状态执行一次（进入即置 SETTLED），房间锁保证串行。
+     */
     private void settle(Room room) {
         if (room.status() != Room.Status.PLAYING) {
             return;
         }
         Game game = room.engine().game();
         long now = System.currentTimeMillis();
-        long playerNetSum = 0;
-        for (Seat seat : room.playerSeats()) {
-            var player = game.players().stream()
-                    .filter(p -> p.id().equals(seat.uid())).findFirst().orElse(null);
-            if (player == null) {
-                continue;
+        tx.executeWithoutResult(status -> {
+            for (Seat seat : room.playerSeats()) {
+                var player = game.players().stream()
+                        .filter(p -> p.id().equals(seat.uid())).findFirst().orElse(null);
+                if (player == null) {
+                    continue;
+                }
+                long balanceAfter = player.balance();
+                long net = balanceAfter - room.balancesBefore().getOrDefault(seat.uid(), balanceAfter);
+                userDao.updateBalance(seat.uid(), balanceAfter);
+                seat.setBalance(balanceAfter);
+                recordDao.insert(new GameRecord(0, seat.uid(), game.gameId(), room.roomId(),
+                        "PLAYER", seat.handCount(), net, balanceAfter, now));
             }
-            long balanceAfter = player.balance();
-            long net = balanceAfter - room.balancesBefore().getOrDefault(seat.uid(), balanceAfter);
-            playerNetSum += net;
-            userDao.updateBalance(seat.uid(), balanceAfter);
-            seat.setBalance(balanceAfter);
-            recordDao.insert(new GameRecord(0, seat.uid(), game.gameId(), room.roomId(),
-                    "PLAYER", seat.handCount(), net, balanceAfter, now));
-        }
-        Seat dealer = room.dealerSeat();
-        if (dealer != null) {
-            recordDao.insert(new GameRecord(0, dealer.uid(), game.gameId(), room.roomId(),
-                    "DEALER", 0, -playerNetSum, dealer.balance(), now));
-        }
+            Seat dealer = room.dealerSeat();
+            if (dealer != null) {
+                long before = room.balancesBefore().getOrDefault(dealer.uid(), dealer.balance());
+                long balanceAfter = before + game.dealerDelta();
+                userDao.updateBalance(dealer.uid(), balanceAfter);
+                dealer.setBalance(balanceAfter);
+                recordDao.insert(new GameRecord(0, dealer.uid(), game.gameId(), room.roomId(),
+                        "DEALER", 0, game.dealerDelta(), balanceAfter, now));
+            }
+        });
         room.setStatus(Room.Status.SETTLED);
+        room.markSettledAt(now);
         broadcastRoom(room);
         fanout(room, List.of());
+        // 结算完成后统一同步所有座位（玩家与庄家同一机制）的最新账号余额
+        for (Seat seat : room.seats()) {
+            syncBalance(seat.uid(), seat.balance());
+        }
     }
 
     /** 移出座位（含房主转移与空房销毁）。 */
@@ -481,6 +694,10 @@ public class RoomService {
         if (room.hostUid().equals(seat.uid())) {
             room.setHostUid(room.seats().get(0).uid()); // 房主转移给最早加入的座位
         }
+    }
+
+    private void notify(String uid, String type, String message) {
+        registry.send(uid, envelope(type, message));
     }
 
     private Room locateRoom(String uid) {

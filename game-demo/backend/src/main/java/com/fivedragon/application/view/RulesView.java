@@ -6,8 +6,8 @@ package com.fivedragon.application.view;
 public record RulesView(
         int bustLimit,
         int fiveDragonCardCount,
-        int fiveDragonBonusMultiplier,
-        int jackMultiplier,
+        long baseBet,
+        long jackFixedBonus,
         int minHands,
         int maxHands,
         boolean withJokers

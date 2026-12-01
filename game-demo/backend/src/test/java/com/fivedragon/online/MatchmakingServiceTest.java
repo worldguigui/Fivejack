@@ -24,7 +24,7 @@ import com.fivedragon.game.action.GameRuleException;
 import com.fivedragon.game.action.TableConfig;
 
 /**
- * 快速匹配测试：凑 5 立即开局、10 秒阈值开局、庄家落单取消。
+ * 快速匹配测试：凑 5 立即开局、3 秒阈值开局、庄家落单取消。
  */
 class MatchmakingServiceTest {
 
@@ -40,13 +40,20 @@ class MatchmakingServiceTest {
         new DatabaseInitializer(dataSource, "jdbc:sqlite::memory:").initialize();
         userDao = new UserDao(JdbcClient.create(dataSource));
         roomService = new RoomService(userDao, new RecordDao(JdbcClient.create(dataSource)),
-                new SessionRegistry(), new ObjectMapper());
+                new SessionRegistry(), new ObjectMapper(),
+                new org.springframework.transaction.support.TransactionTemplate(
+                        new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource)));
         service = new MatchmakingService(roomService, new SessionRegistry(),
                 new ObjectMapper(), clock::get);
         long now = System.currentTimeMillis();
-        for (int i = 1; i <= 9; i++) {
-            userDao.insert(new UserRecord("u" + i, "玩家" + i, 5000, "t-u" + i, now, now));
+        // 玩家余额 ≤ 500（系统庄桌资格）；庄家身份不受限
+        for (int i = 1; i <= 5; i++) {
+            userDao.insert(new UserRecord("u" + i, "玩家" + i, 400, "t-u" + i, now, now));
         }
+        for (int i = 6; i <= 8; i++) {
+            userDao.insert(new UserRecord("u" + i, "玩家" + i, 800, "t-u" + i, now, now));
+        }
+        userDao.insert(new UserRecord("u9", "玩家9", -100, "t-u9", now, now));
     }
 
     @AfterEach
@@ -97,16 +104,20 @@ class MatchmakingServiceTest {
     }
 
     @Test
-    void thresholdOfTenSecondsStartsTwoPlayers() {
+    void thresholdOfThreeSecondsStartsTwoPlayers() {
         joinPlayer(1); // t = 1_000_000
         service.sweep(); // 只等了 0 秒 → 不开局
         assertNull(roomService.roomOf("u1"));
 
-        clock.addAndGet(11_000);
-        service.sweep(); // 等待满 10s 但只有 1 名玩家 → 仍不开局
+        clock.addAndGet(2_000);
+        service.sweep(); // 不足 3 秒 → 即使已有 2 人也不开局
         assertNull(roomService.roomOf("u1"));
 
-        joinPlayer(2); // 第 2 人入队即刻触发阈值评估 → 两名玩家 + 系统庄开局
+        joinPlayer(2); // 第 2 人入队即刻触发阈值评估 → 仍不足 3 秒 → 不开局
+        assertNull(roomService.roomOf("u1"));
+
+        clock.addAndGet(1_100); // 满 3 秒
+        service.sweep(); // 满 3 秒且人数 ≥2 → 开局
         Room room = roomService.roomOf("u1");
         assertNotNull(room);
         assertEquals(Room.Status.PLAYING, room.status());
@@ -115,9 +126,21 @@ class MatchmakingServiceTest {
     }
 
     @Test
+    void thresholdReachedButInsufficientPlayersDoesNotStart() {
+        joinPlayer(1); // 1 名玩家
+        clock.addAndGet(3_100); // 满 3 秒但只有 1 名玩家（低于最低人数）→ 不开局
+        service.sweep();
+        assertNull(roomService.roomOf("u1"));
+        assertTrue(service.isQueued("u1")); // 人数不足继续等待
+
+        joinPlayer(2); // 第 2 人入队即刻触发阈值评估 → 已满 3 秒且 ≥2 人 → 开局
+        assertNotNull(roomService.roomOf("u1"));
+    }
+
+    @Test
     void thresholdStartsDealerWithOnePlayer() {
         service.join(user(1), TableConfig.SeatRole.DEALER, 0);
-        clock.addAndGet(11_000);
+        clock.addAndGet(3_100);
         joinPlayer(2); // 阈值满足：1 庄 + 1 玩家立即开局
         Room room = roomService.roomOf("u1");
         assertNotNull(room);
@@ -147,5 +170,47 @@ class MatchmakingServiceTest {
         assertThrows(GameRuleException.class, () -> joinPlayer(1)); // 重复排队
         service.onDisconnected("u1");
         assertFalse(service.isQueued("u1"));
+    }
+
+    @Test
+    void negativeBalanceCannotJoinMatch() {
+        // §16.3：负余额不能快速匹配（任意身份）
+        assertThrows(GameRuleException.class, () -> service.join(user(9), TableConfig.SeatRole.PLAYER, 2));
+        assertThrows(GameRuleException.class, () -> service.join(user(9), TableConfig.SeatRole.DEALER, 0));
+        assertFalse(service.isQueued("u9"));
+    }
+
+    @Test
+    void overCapPlayerSkippedBySystemTableButMatchedByDealer() {
+        // §16.2：超上限玩家可排队，但系统庄桌只收 ≤500 玩家
+        userDao.updateBalance("u8", 600);
+        joinPlayer(1); // u8（600）与 u1（400）先后入队
+        service.join(user(8), TableConfig.SeatRole.PLAYER, 2);
+        clock.addAndGet(11_000);
+        joinPlayer(2); // 阈值触发：系统庄桌只收 u1（400），u8（600）保留在队列
+        Room room = roomService.roomOf("u1");
+        assertNotNull(room);
+        assertEquals(2, room.seats().size());
+        assertNull(room.seatOf("u8"));
+        assertTrue(service.isQueued("u8"));
+
+        // 庄家入队后，阈值触发 → 人类庄桌接收超上限玩家
+        service.join(user(3), TableConfig.SeatRole.DEALER, 0);
+        clock.addAndGet(11_000);
+        joinPlayer(4); // 阈值再触发：1 庄 + u8
+        Room humanRoom = roomService.roomOf("u8");
+        assertNotNull(humanRoom);
+        assertNotNull(humanRoom.dealerSeat());
+        assertEquals("u3", humanRoom.dealerSeat().uid());
+        assertFalse(service.isQueued("u8"));
+    }
+
+    @Test
+    void overCapPlayerCancelsAfterSixtySecondsWithoutDealer() {
+        userDao.updateBalance("u8", 600);
+        service.join(user(8), TableConfig.SeatRole.PLAYER, 2);
+        clock.addAndGet(61_000);
+        service.sweep(); // 无庄家排队 → 超上限玩家 60 秒后取消
+        assertFalse(service.isQueued("u8"));
     }
 }

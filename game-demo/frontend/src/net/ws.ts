@@ -13,15 +13,21 @@ export class WsClient {
   private token: string
   private handlers = new Set<MessageHandler>()
   private statusListeners = new Set<(online: boolean) => void>()
+  private replacedListeners = new Set<() => void>()
   private reconnectTimer: number | undefined
   private backoffMs = 500
   private closedByUser = false
+  /** 服务端明确要求停止（账号被顶替）后不再自动重连。 */
+  private stopped = false
 
   constructor(token: string) {
     this.token = token
   }
 
   connect(): void {
+    if (this.stopped) {
+      return
+    }
     if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
       return
     }
@@ -45,8 +51,15 @@ export class WsClient {
         /* 非 JSON 消息忽略 */
       }
     }
-    ws.onclose = () => {
+    ws.onclose = (e) => {
       for (const l of this.statusListeners) l(false)
+      // 同账号在其他窗口登录被服务端顶替（1013 SERVICE_OVERLOAD）：
+      // 立即重连只会形成两个窗口互相顶替的风暴，停止自动重连并通知上层登出。
+      if (e.code === 1013) {
+        this.stopped = true
+        for (const l of this.replacedListeners) l()
+        return
+      }
       if (!this.closedByUser) this.scheduleReconnect()
     }
     ws.onerror = () => ws.close()
@@ -66,6 +79,12 @@ export class WsClient {
   onStatus(listener: (online: boolean) => void): () => void {
     this.statusListeners.add(listener)
     return () => this.statusListeners.delete(listener)
+  }
+
+  /** 账号在其他窗口登录被顶替（1013）时回调。 */
+  onReplaced(listener: () => void): () => void {
+    this.replacedListeners.add(listener)
+    return () => this.replacedListeners.delete(listener)
   }
 
   send(message: { type: string; data?: unknown }): void {

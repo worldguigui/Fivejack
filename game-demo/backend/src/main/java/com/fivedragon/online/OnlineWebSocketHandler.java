@@ -125,6 +125,7 @@ public class OnlineWebSocketHandler extends TextWebSocketHandler {
             case "action.hit" -> roomService.action(user, data.path("handId").asText(""), "HIT");
             case "action.stand" -> roomService.action(user, data.path("handId").asText(""), "STAND");
             case "action.dealer" -> roomService.dealerChoice(user, data.path("choice").asText(""));
+            case "action.compare" -> roomService.dealerCompare(user, data.path("handId").asText(""));
             default -> throw new GameRuleException(GameRuleException.INVALID_ACTION,
                     "未知消息类型: " + type);
         }

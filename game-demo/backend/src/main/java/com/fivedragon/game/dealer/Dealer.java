@@ -3,8 +3,8 @@ package com.fivedragon.game.dealer;
 import com.fivedragon.game.hand.Hand;
 
 /**
- * 系统庄家。庄家只有一组手牌，且和玩家使用同一套点数规则。
- * 初始 21 无特殊处理（2026-11-27 确认），按普通点数参与比点。
+ * 庄家。庄家只有一组手牌，且和玩家使用同一套点数与倍率规则。
+ * 初始 21（庄家 Jack）无特殊结算，按 21 点正常参与比点。
  */
 public final class Dealer {
 
@@ -34,9 +34,14 @@ public final class Dealer {
         return holeRevealed;
     }
 
+    /** 揭开全部暗牌（庄家前两张均为暗牌，第四轮开场一次性揭示）。 */
     public void markHoleRevealed() {
         this.holeRevealed = true;
-        this.hand.revealCard(1);
+        for (int i = 0; i < hand.cardCount(); i++) {
+            if (!hand.cards().get(i).faceUp()) {
+                hand.revealCard(i);
+            }
+        }
     }
 
     public boolean isInitialTwentyOne() {

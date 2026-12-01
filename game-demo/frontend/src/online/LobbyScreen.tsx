@@ -48,7 +48,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
         {queued ? (
           <div className="online-row">
             <span style={{ color: '#e3cf9e' }}>
-              匹配中（{queued.role === 'DEALER' ? '庄家' : '玩家'}）… 满 5 人立即开局，10 秒后 2 人也可开局
+              匹配中（{queued.role === 'DEALER' ? '庄家' : '玩家'}）… 满 5 人立即开局，3 秒后 2 人也可开局
             </span>
             <button className="btn-ghost" onClick={cancelMatch}>取消</button>
           </div>
@@ -82,7 +82,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
         <div className="online-row">
           <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}>
             <input type="checkbox" checked={allowDealer} onChange={(e) => setAllowDealer(e.target.checked)} />
-            开启人类庄家位（庄家占座，无筹码记镜像战绩）
+            开启人类庄家位（庄家占座，用账号筹码真实结算）
           </label>
           <span style={{ fontSize: 13 }}>手牌组数：</span>
           <div className="chips">

@@ -19,9 +19,9 @@ import com.fivedragon.game.state.Rules;
 /**
  * 确定性测试支撑：通过自定义洗牌器精确控制发牌顺序。
  *
- * <p>开局发牌顺序（handCount=N）：
- * 庄家明牌 → hand-1 明牌 → … → hand-N 明牌 →
- * 庄家暗牌 → hand-1 暗牌 → … → hand-N 暗牌。
+ * <p>开局发牌顺序（handCount=N，两轮全暗牌）：
+ * 庄家暗1 → hand-1 暗1 → … → hand-N 暗1 →
+ * 庄家暗2 → hand-1 暗2 → … → hand-N 暗2。
  * 之后的抽牌按 prefix 余下顺序、再按标准 52 张顺序补足。</p>
  */
 public final class TestSupport {
@@ -50,16 +50,63 @@ public final class TestSupport {
             }
             return result;
         };
-        return new GameEngine(rules, shuffler, new PayoutPolicy(), ai, () -> 0L);
+        return new GameEngine(rules, shuffler, new PayoutPolicy(), ai, () -> 0L,
+                new java.util.Random(42));
     }
 
-    /** 默认规则 + 默认庄家 AI（阈值 17，不提前比点）。 */
+    /** 默认规则 + 默认庄家 AI（阈值 17）。 */
     public static GameEngine engine(Card... prefix) {
         return engine(Rules.defaults(), new ThresholdDealerAi(), prefix);
     }
 
+    /** 默认规则 + 自定义庄家 AI（比点测试用）。 */
+    public static GameEngine engine(DealerAi ai, Card... prefix) {
+        return engine(Rules.defaults(), ai, prefix);
+    }
+
+    /** 以指定毫秒时钟创建引擎（超时测试用）。 */
+    public static GameEngine engine(LongSupplierClock clock, Card... prefix) {
+        Rules rules = Rules.defaults();
+        List<Card> order = List.of(prefix);
+        Shuffler shuffler = cards -> {
+            List<Card> result = new ArrayList<>(order);
+            for (Card c : cards) {
+                if (!order.contains(c)) {
+                    result.add(c);
+                }
+            }
+            return result;
+        };
+        return new GameEngine(rules, shuffler, new PayoutPolicy(), new ThresholdDealerAi(),
+                clock, new java.util.Random(42));
+    }
+
+    /** 可变毫秒时钟（假时钟）。 */
+    public static final class LongSupplierClock implements java.util.function.LongSupplier {
+        private long ms;
+
+        public LongSupplierClock(long startMs) {
+            this.ms = startMs;
+        }
+
+        public void advance(long deltaMs) {
+            ms += deltaMs;
+        }
+
+        public void set(long ms) {
+            this.ms = ms;
+        }
+
+        @Override
+        public long getAsLong() {
+            return ms;
+        }
+    }
+
     public static List<GameEvent> start(GameEngine engine, int handCount) {
-        return engine.startGame(new StartConfig(handCount, 100, 90, "测试玩家",
+        // 第三轮时长按规则公式 60 + 4×组数
+        int seconds = Rules.defaults().operationSecondsFor(handCount);
+        return engine.startGame(new StartConfig(handCount, 100, seconds, "测试玩家",
                 GameEngine.STARTING_BALANCE));
     }
 
@@ -92,5 +139,13 @@ public final class TestSupport {
 
     public static com.fivedragon.game.hand.Hand hand(GameEngine engine, String handId) {
         return player(engine).findHand(handId).orElseThrow();
+    }
+
+    /** 跨玩家查找手牌（联机桌测试用）。 */
+    public static com.fivedragon.game.hand.Hand findHand(GameEngine engine, String handId) {
+        return engine.game().allHands().stream()
+                .filter(h -> h.id().equals(handId))
+                .findFirst()
+                .orElseThrow();
     }
 }

@@ -23,6 +23,7 @@ export type ClientMessage =
   | { type: 'action.hit'; data: { handId: string } }
   | { type: 'action.stand'; data: { handId: string } }
   | { type: 'action.dealer'; data: { choice: 'HIT' | 'STAND' } }
+  | { type: 'action.compare'; data: { handId: string } }
 
 export interface WelcomeData {
   uid: string

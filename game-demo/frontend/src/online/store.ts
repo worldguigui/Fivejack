@@ -38,11 +38,14 @@ export interface OnlineState {
   leaveRoom: () => void
   setHands: (handCount: number) => void
   startRound: () => void
+  /** 结束页「再来一局」：离开当前房间并按原身份重新进入快速匹配（不在原房间重开）。 */
+  rematch: () => void
   joinMatch: (role: 'PLAYER' | 'DEALER', handCount: number) => void
   cancelMatch: () => void
   hit: (handId: string) => void
   stand: (handId: string) => void
   dealerChoose: (choice: 'HIT' | 'STAND') => void
+  dealerCompare: (handId: string) => void
 }
 
 export function hasToken(): boolean {
@@ -71,6 +74,17 @@ function ensureClient(token: string): WsClient {
   const store = useOnlineStore.getState()
 
   client.onStatus((online) => useOnlineStore.setState({ connected: online }))
+  // 账号在其他窗口登录被顶替：静默登出回登录页（token 已失效，重连只会互换顶替）
+  client.onReplaced(() => {
+    localStorage.removeItem(TOKEN_KEY)
+    client = null
+    ignoredRoomId = null
+    useOnlineStore.setState({
+      uid: '', nickname: '', balance: 0, room: null, game: null, queued: null, connected: false,
+      notice: { text: '该账号已在其他窗口登录', seq: Date.now() },
+    })
+    go('/')
+  })
   client.onMessage((env) => {
     switch (env.type) {
       case 'welcome': {
@@ -80,15 +94,12 @@ function ensureClient(token: string): WsClient {
       }
       case 'room.view': {
         const room = env.data as RoomView
-        const cur = useOnlineStore.getState()
+        // 已主动退出的房间：余额统一由 balance.sync 维护，不再回到对局页
         if (room.roomId === ignoredRoomId) {
-          // 已主动退出的房间：只同步余额（结算会改），不再回到对局页
-          const mine = room.seats.find((s) => s.uid === cur.uid)
-          if (mine) useOnlineStore.setState({ balance: mine.balance })
           return
         }
-        if (!room.seats.some((s) => s.uid === cur.uid)) {
-          // 不在座位上（被宽限踢出/房间解散）：清状态回大厅
+        if (!room.seats.some((s) => s.uid === useOnlineStore.getState().uid)) {
+          // 不在座位上（被宽限踢出/房间解散/匹配房销毁）：清状态回大厅
           useOnlineStore.setState({ room: null, game: null, queued: null })
           go('/lobby')
           return
@@ -97,19 +108,30 @@ function ensureClient(token: string): WsClient {
           room,
           queued: null,
           // 等待新局时清空旧局快照；SETTLED 保留以便展示结算摘要
-          game: room.status === 'WAITING' ? null : cur.game,
+          game: room.status === 'WAITING' ? null : useOnlineStore.getState().game,
         })
         go(room.status === 'WAITING' ? '/room' : '/game')
         break
       }
       case 'game.view': {
-        // 只更新数据，不导航：进入对局页由 room.view 的状态变化驱动
         const view = env.data as GameView
         const cur = useOnlineStore.getState()
         useOnlineStore.setState({
           game: view,
-          balance: view.player ? view.player.balance : cur.balance,
+          // 玩家观察者可从快照自见余额；庄家观察者的余额统一由 balance.sync 维护
+          balance: view.player?.balance ?? cur.balance,
         })
+        // 匹配组桌/开局时 room.view（PLAYING）先于首份 game.view 到达，
+        // 期间 /game 路由守卫会因 game 为空弹回 /room；快照到达后补一次导航。
+        if (cur.room && cur.room.roomId !== ignoredRoomId && cur.room.status === 'PLAYING') {
+          go('/game')
+        }
+        break
+      }
+      case 'balance.sync': {
+        // 账号余额统一同步（服务端权威值；玩家与庄家同一机制）
+        const d = env.data as { balance: number }
+        useOnlineStore.setState({ balance: d.balance })
         break
       }
       case 'match.cancelled':
@@ -193,6 +215,20 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
   },
   setHands: (handCount) => client?.send({ type: 'room.setHands', data: { handCount } }),
   startRound: () => client?.send({ type: 'room.start' }),
+  rematch: () => {
+    const cur = get()
+    const mine = cur.room?.seats.find((s) => s.uid === cur.uid)
+    const role = mine?.role ?? 'PLAYER'
+    const hands = role === 'PLAYER' ? Math.max(2, mine?.handCount ?? 2) : 0
+    if (cur.room) {
+      ignoredRoomId = cur.room.roomId
+      client?.send({ type: 'room.leave' })
+    }
+    // 重开的是快速匹配，不复用原房间/对局；服务端按现有匹配规则重新分配
+    client?.send({ type: 'match.join', data: { role, handCount: hands } })
+    set({ room: null, game: null, queued: { role }, notice: null })
+    go('/lobby')
+  },
   joinMatch: (role, handCount) => {
     ignoredRoomId = null
     client?.send({ type: 'match.join', data: { role, handCount } })
@@ -205,6 +241,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
   hit: (handId) => client?.send({ type: 'action.hit', data: { handId } }),
   stand: (handId) => client?.send({ type: 'action.stand', data: { handId } }),
   dealerChoose: (choice) => client?.send({ type: 'action.dealer', data: { choice } }),
+  dealerCompare: (handId) => client?.send({ type: 'action.compare', data: { handId } }),
 }))
 
 export { ApiError }

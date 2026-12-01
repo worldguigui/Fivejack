@@ -87,21 +87,21 @@ function displayFromView(view: GameView): DisplayState {
       cards: view.dealer.cards.map((c) => ({ suit: c.suit, rank: c.rank, faceUp: c.faceUp })),
       faceUpPoints: view.dealer.faceUpPoints,
       fullPoints: view.dealer.fullPoints,
+      multiplier: view.dealer.multiplier,
       holeRevealed: view.dealer.holeRevealed,
       status: view.dealer.status,
     },
     hands: view.player.hands.map((h) => ({
       id: h.id,
-      bet: h.bet,
       cards: h.cards.map((c) => ({ suit: c.suit, rank: c.rank, faceUp: c.faceUp })),
       points: h.visiblePoints,
-      multiplier: h.multiplier,
+      multiplier: h.multiplier ?? 0,
       status: h.status,
       settled: h.settled,
       result: h.result,
       fxSeq: 0,
     })),
-    balance: view.player.balance,
+    balance: view.player.balance ?? 0,
   }
 }
 
@@ -111,16 +111,16 @@ function blankDisplay(view: GameView, balance: number = STARTING_BALANCE): Displ
       cards: [],
       faceUpPoints: 0,
       fullPoints: null,
+      multiplier: 1,
       holeRevealed: false,
       status: null,
     },
     hands: view.player.hands.map((h) => ({
       id: h.id,
-      bet: h.bet,
       cards: [],
       points: 0,
       multiplier: 1,
-      status: 'ACTIVE',
+      status: 'PLAYING',
       settled: false,
       result: null,
       fxSeq: 0,
@@ -224,7 +224,7 @@ export const useGameStore = create<StoreState>((set, get) => {
   function applyEvent(ev: GameEvent) {
     switch (ev.type) {
       case 'GameStarted':
-        get().pushTicker(`对局开始：${ev.handCount} 组手牌，底注 ${ev.baseBet}`, 'info')
+        get().pushTicker(`对局开始：${ev.handCount} 组手牌（底注 ${ev.baseBet} 仅作结算基数，不预扣）`, 'info')
         break
 
       case 'PhaseChanged':
@@ -264,6 +264,21 @@ export const useGameStore = create<StoreState>((set, get) => {
       case 'CardRevealed': {
         if (!ev.card) break
         const revealed = ev.card
+        if (ev.handId === 'dealer') {
+          // 庄家揭暗牌（第四轮开场/提前比点揭牌）
+          updateDealer((d) => {
+            if (d.cards[ev.cardIndex]) {
+              d.cards[ev.cardIndex] = { suit: revealed.suit, rank: revealed.rank, faceUp: true }
+            } else {
+              d.cards.push({ suit: revealed.suit, rank: revealed.rank, faceUp: true })
+            }
+            if (d.cards.every((c) => c.faceUp)) {
+              d.faceUpPoints = handPoints(d.cards, bustLimit())
+            }
+          })
+          AudioManager.play('flip')
+          break
+        }
         updateHand(ev.handId, (h) => {
           if (h.cards[ev.cardIndex]) {
             h.cards[ev.cardIndex] = { suit: revealed.suit, rank: revealed.rank, faceUp: true }
@@ -290,7 +305,7 @@ export const useGameStore = create<StoreState>((set, get) => {
 
       case 'HandStood':
         updateHand(ev.handId, (h) => {
-          h.status = 'STOOD'
+          h.status = 'STAND'
         })
         AudioManager.play('stamp')
         get().pushTicker(ev.byTimeout ? `${ev.handId} 超时自动停牌` : `${ev.handId} 停牌，待比点`, 'neutral')
@@ -298,12 +313,12 @@ export const useGameStore = create<StoreState>((set, get) => {
 
       case 'HandBusted': {
         updateHand(ev.handId, (h) => {
-          h.status = 'BUSTED'
+          h.status = 'BUST'
         })
         AudioManager.play('bust')
         fxBus.emit({ effect: 'bust', anchorId: ev.handId, intensity: 0.7 })
-        const mult = get().display?.hands.find((h) => h.id === ev.handId)?.multiplier ?? 1
-        get().pushTicker(`${ev.handId} 爆牌（${ev.points} 点）！损失 底注×${mult}`, 'bad')
+        // 爆牌≠结算：仅停止抽牌，胜负待庄家比点确认（§5.2）
+        get().pushTicker(`${ev.handId} 爆牌（${ev.points} 点）！停止抽牌，等待比点`, 'bad')
         break
       }
 
@@ -313,7 +328,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: ev.handId, intensity: 1 })
-        get().pushTicker(`★ JACK！${ev.handId} 初始两张 21 点，四倍收益！`, 'epic')
+        get().pushTicker(`★ JACK！${ev.handId} 初始两张 21 点，固定收益 ${ev.bonus}！`, 'epic')
         break
 
       case 'FiveDragonFormed':
@@ -332,13 +347,9 @@ export const useGameStore = create<StoreState>((set, get) => {
 
       case 'DealerHoleRevealed':
         updateDealer((d) => {
-          if (d.cards[1]) {
-            d.cards[1] = { suit: ev.card.suit, rank: ev.card.rank, faceUp: true }
-          } else {
-            d.cards.push({ suit: ev.card.suit, rank: ev.card.rank, faceUp: true })
-          }
           d.holeRevealed = true
           d.fullPoints = ev.total
+          d.faceUpPoints = ev.total
         })
         AudioManager.play('dealerReveal')
         fxBus.emit({ effect: 'reveal', anchorId: 'dealer', intensity: 1 })
@@ -356,7 +367,7 @@ export const useGameStore = create<StoreState>((set, get) => {
 
       case 'DealerStood':
         updateDealer((d) => {
-          d.status = 'STOOD'
+          d.status = 'STAND'
         })
         AudioManager.play('stamp', { volume: 0.7 })
         get().pushTicker(`庄家停牌（${ev.total} 点）`, 'info')
@@ -364,11 +375,11 @@ export const useGameStore = create<StoreState>((set, get) => {
 
       case 'DealerBusted':
         updateDealer((d) => {
-          d.status = 'BUSTED'
+          d.status = 'BUST'
         })
         AudioManager.play('dealerBust')
         fxBus.emit({ effect: 'dealerbust', anchorId: 'dealer', intensity: 1 })
-        get().pushTicker(`庄家爆牌（${ev.total} 点）！`, 'good')
+        get().pushTicker(`庄家爆牌（${ev.total} 点）！未爆牌组获胜、爆牌组平局`, 'good')
         break
 
       case 'DealerFiveDragon':
@@ -383,7 +394,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       case 'DealerBlackjack':
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: 'dealer', intensity: 0.6 })
-        get().pushTicker(`庄家黑杰克（${ev.total} 点）！继续比点`, 'info')
+        get().pushTicker(`庄家 Jack（${ev.total} 点）！按 21 点正常比点`, 'info')
         break
 
       case 'HandSettled': {
@@ -391,9 +402,10 @@ export const useGameStore = create<StoreState>((set, get) => {
           h.settled = true
           h.result = {
             outcome: ev.outcome,
-            bet: ev.bet,
-            payout: ev.payout,
-            netProfit: ev.netProfit,
+            playerMultiplier: ev.playerMultiplier,
+            dealerMultiplier: ev.dealerMultiplier,
+            amount: ev.amount,
+            playerDelta: ev.playerDelta,
             earlyComparison: ev.earlyComparison,
             note: ev.note,
           }
@@ -402,27 +414,22 @@ export const useGameStore = create<StoreState>((set, get) => {
           case 'WIN':
             AudioManager.play('win')
             fxBus.emit({ effect: 'win', anchorId: ev.handId, intensity: 1 })
-            get().pushTicker(`${ev.handId} 胜利！收益 +${ev.netProfit}`, 'good')
+            get().pushTicker(
+              `${ev.handId} 胜利！${ev.amount > 0 ? `收益 +${ev.playerDelta}（100×${ev.playerMultiplier}×${ev.dealerMultiplier}）` : ''}`,
+              'good')
             break
           case 'JACK_WIN':
-            get().pushTicker(`${ev.handId} JACK 收益 +${ev.netProfit}`, 'epic')
-            break
-          case 'FIVE_DRAGON_WIN':
-            fxBus.emit({ effect: 'dragon', anchorId: ev.handId, intensity: 1 })
-            get().pushTicker(`${ev.handId} 五小龙特殊收益 +${ev.netProfit}`, 'epic')
+            get().pushTicker(`${ev.handId} JACK 收益 +${ev.playerDelta}（固定）`, 'epic')
             break
           case 'LOSE':
             AudioManager.play('lose')
             fxBus.emit({ effect: 'lose', anchorId: ev.handId, intensity: 1 })
-            get().pushTicker(`${ev.handId} 落败，损失 ${ev.bet}`, 'bad')
-            break
-          case 'BUST_LOSS':
-            fxBus.emit({ effect: 'lose', anchorId: ev.handId, intensity: 0.5 })
+            get().pushTicker(`${ev.handId} 落败，支付 ${-ev.playerDelta}（100×${ev.playerMultiplier}×${ev.dealerMultiplier}）`, 'bad')
             break
           case 'PUSH':
             AudioManager.play('push')
             fxBus.emit({ effect: 'push', anchorId: ev.handId, intensity: 0.6 })
-            get().pushTicker(`${ev.handId} 退款（${ev.note}）`, 'neutral')
+            get().pushTicker(`${ev.handId} 平局，不发生筹码转移（${ev.note}）`, 'neutral')
             break
         }
         break
@@ -468,7 +475,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       }
       // 默认选中第一组可操作手牌
       const sel = get().selectedId
-      const activeHands = get().display?.hands.filter((h) => h.status === 'ACTIVE') ?? []
+      const activeHands = get().display?.hands.filter((h) => h.status === 'PLAYING') ?? []
       if (!sel || !activeHands.some((h) => h.id === sel)) {
         set({ selectedId: activeHands[0]?.id ?? null })
       }
@@ -557,7 +564,9 @@ export const useGameStore = create<StoreState>((set, get) => {
       pollInFlight = true
       try {
         const view = await api.state(cursor)
-        get().applyPolled(view)
+        if (view) {
+          get().applyPolled(view)
+        }
       } catch {
         /* 后端可能尚未开局或重启中，忽略 */
       } finally {
@@ -587,7 +596,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const { display, selectedId, busy, view } = get()
       if (!display || !selectedId || busy) return
       const hand = display.hands.find((h) => h.id === selectedId)
-      if (!hand || hand.status !== 'ACTIVE' || view?.phase !== 'OPERATION') return
+      if (!hand || hand.status !== 'PLAYING' || view?.phase !== 'OPERATION') return
       try {
         const view2 = await api.action(selectedId, 'HIT')
         set({ view: view2 })
@@ -602,7 +611,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       const { display, selectedId, busy, view } = get()
       if (!display || !selectedId || busy) return
       const hand = display.hands.find((h) => h.id === selectedId)
-      if (!hand || hand.status !== 'ACTIVE' || view?.phase !== 'OPERATION') return
+      if (!hand || hand.status !== 'PLAYING' || view?.phase !== 'OPERATION') return
       try {
         const view2 = await api.action(selectedId, 'STAND')
         set({ view: view2 })

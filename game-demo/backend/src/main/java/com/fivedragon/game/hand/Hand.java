@@ -11,24 +11,23 @@ import com.fivedragon.game.state.Rules;
 /**
  * 一组独立手牌（玩家的一组，或庄家唯一一组）。
  *
- * <p>引擎内部始终保存完整牌面；对外可见性（明牌 / 暗牌）由视图层过滤。</p>
+ * <p>引擎内部始终保存完整牌面；对外可见性（明牌 / 暗牌）由视图层过滤。
+ * 本组无押注概念：底注只是结算计算基数，不预扣、不锁定筹码。</p>
  */
 public final class Hand {
 
     private final String id;
     private final String ownerId;
-    private final long bet;
     private final List<DealtCard> cards = new ArrayList<>();
 
     private int multiplier = 1;
-    private HandStatus status = HandStatus.ACTIVE;
+    private HandStatus status = HandStatus.PLAYING;
     private boolean settled = false;
     private HandSettlement settlement;
 
-    public Hand(String id, String ownerId, long bet) {
+    public Hand(String id, String ownerId) {
         this.id = id;
         this.ownerId = ownerId;
-        this.bet = bet;
     }
 
     public void addCard(Card card, boolean faceUp) {
@@ -52,10 +51,6 @@ public final class Hand {
         return ownerId;
     }
 
-    public long bet() {
-        return bet;
-    }
-
     public List<DealtCard> cards() {
         return List.copyOf(cards);
     }
@@ -64,7 +59,7 @@ public final class Hand {
         return cards.size();
     }
 
-    /** 全部牌面点数之和（内部权威口径）。 */
+    /** 全部牌面点数之和（内部权威口径；爆牌时为最小合法总点数）。 */
     public int totalPoints(Rules rules) {
         return HandValueCalculator.points(cards, rules);
     }
@@ -78,12 +73,18 @@ public final class Hand {
         return multiplier;
     }
 
-    public void multiplyMultiplier(int factor) {
-        this.multiplier = this.multiplier * factor;
-    }
-
-    public void setMultiplier(int multiplier) {
-        this.multiplier = multiplier;
+    /**
+     * 按当前张数与是否爆牌刷新倍率（§3.1 倍率表）。
+     *
+     * @return 倍率是否发生变化
+     */
+    public boolean refreshMultiplier(Rules rules) {
+        int next = rules.multiplierFor(cardCount(), rules.isBust(totalPoints(rules)));
+        if (next == multiplier) {
+            return false;
+        }
+        multiplier = next;
+        return true;
     }
 
     public HandStatus status() {
@@ -96,7 +97,12 @@ public final class Hand {
 
     /** 该组是否已经结束操作（不可再 HIT/STAND）。 */
     public boolean isDecided() {
-        return status != HandStatus.ACTIVE;
+        return status != HandStatus.PLAYING;
+    }
+
+    /** 是否符合庄家提前比点条件：已结束操作且尚未结算（§9.4）。 */
+    public boolean isCompareEligible() {
+        return isDecided() && !settled;
     }
 
     public boolean isSettled() {

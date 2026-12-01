@@ -5,6 +5,8 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.LongSupplier;
+import java.security.SecureRandom;
+import java.util.random.RandomGenerator;
 
 import com.fivedragon.game.card.Card;
 import com.fivedragon.game.card.Deck;
@@ -12,7 +14,6 @@ import com.fivedragon.game.card.Shuffler;
 import com.fivedragon.game.dealer.Dealer;
 import com.fivedragon.game.dealer.DealerAi;
 import com.fivedragon.game.dealer.DealerContext;
-import com.fivedragon.game.dealer.EarlyComparePolicy;
 import com.fivedragon.game.event.BalanceChanged;
 import com.fivedragon.game.event.CardDealt;
 import com.fivedragon.game.event.CardRevealed;
@@ -48,11 +49,17 @@ import com.fivedragon.game.state.Rules;
  *
  * <p>不依赖 Spring Boot / HTTP / WebSocket / 数据库。一次实例只承载一局游戏；
  * 多局由应用层创建多个引擎实例管理。</p>
+ *
+ * <p>规则要点（GAME_DESIGN.md）：前两张全暗牌；玩家 Jack 固定 +400 且发牌后立即结算；
+ * 爆牌只标记不结算不公开；五小龙 12x 自动停牌等待庄家倍率；
+ * 结算金额 = 底注×玩家倍率×庄家倍率，双向转移；第四轮庄家揭双暗牌、
+ * 可对已结束操作的手牌主动提前比点（当场揭暗牌并锁定）。</p>
  */
 public final class GameEngine {
 
     public static final long STARTING_BALANCE = 5000;
     public static final String HUMAN_PLAYER_ID = "player-1";
+    public static final String DEALER_HAND_ID = "dealer";
 
     private final Rules rules;
     private final Shuffler shuffler;
@@ -61,25 +68,35 @@ public final class GameEngine {
     private final SettlementCalculator settlementCalculator;
     /** epoch millis 时钟，可注入假时钟测试超时。 */
     private final LongSupplier clockMs;
+    /** 系统庄自动提前比点的随机源（可注入固定种子保证测试确定性）。 */
+    private final RandomGenerator random;
 
     private Game game;
-    private long gameIdSeq = 0;
+    /** 全局对局 ID 序列：保证同一毫秒内连续开局也不撞号（每局唯一 Match ID）。 */
+    private static final java.util.concurrent.atomic.AtomicLong GLOBAL_GAME_ID_SEQ =
+            new java.util.concurrent.atomic.AtomicLong(0);
 
     public GameEngine(Rules rules, Shuffler shuffler, PayoutPolicy payoutPolicy, DealerAi dealerAi,
                       LongSupplier clockMs) {
+        this(rules, shuffler, payoutPolicy, dealerAi, clockMs, new SecureRandom());
+    }
+
+    public GameEngine(Rules rules, Shuffler shuffler, PayoutPolicy payoutPolicy, DealerAi dealerAi,
+                      LongSupplier clockMs, RandomGenerator random) {
         this.rules = rules;
         this.shuffler = shuffler;
         this.payoutPolicy = payoutPolicy;
         this.dealerAi = dealerAi;
         this.clockMs = clockMs;
+        this.random = random;
         this.settlementCalculator = new SettlementCalculator(rules, payoutPolicy);
     }
 
     // ------------------------------------------------------------------
-    // 开局：一次性完成第一轮（明牌）与第二轮（暗牌）发牌
+    // 开局：第一轮、第二轮各发一张暗牌，随后检查玩家 Jack
     // ------------------------------------------------------------------
 
-    /** 开局并完成两轮发牌，返回按顺序回放的事件列表。 */
+    /** 开局并完成两轮暗牌发牌，返回按顺序回放的事件列表。 */
     public List<GameEvent> startGame(StartConfig config) {
         if (config.handCount() < rules.minHands() || config.handCount() > rules.maxHands()) {
             throw new GameRuleException(GameRuleException.INVALID_HAND_COUNT,
@@ -89,9 +106,9 @@ public final class GameEngine {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "底注与操作时长必须为正数");
         }
 
-        String gameId = "g-" + clockMs.getAsLong() + "-" + (++gameIdSeq);
+        String gameId = "g-" + clockMs.getAsLong() + "-" + GLOBAL_GAME_ID_SEQ.incrementAndGet();
         Deck deck = Deck.standard(rules.withJokers(), shuffler);
-        Dealer dealer = new Dealer(new Hand("dealer", Dealer.DEALER_OWNER_ID, 0));
+        Dealer dealer = new Dealer(new Hand(DEALER_HAND_ID, Dealer.DEALER_OWNER_ID));
         this.game = new Game(gameId, rules, config.baseBet(), deck, dealer);
 
         Player player = new Player(HUMAN_PLAYER_ID,
@@ -100,38 +117,28 @@ public final class GameEngine {
         game.addPlayer(player);
 
         for (int i = 1; i <= config.handCount(); i++) {
-            player.addHand(new Hand("hand-" + i, player.id(), config.baseBet()));
+            player.addHand(new Hand("hand-" + i, player.id()));
         }
 
-        // 底注在开局时一次性扣除（结算时按结果返还）。
-        long totalBet = config.baseBet() * config.handCount();
-        long before = player.balance();
-        game.adjustBalance(player, -totalBet);
         long deadlineMs = clockMs.getAsLong() + config.operationSeconds() * 1000L;
         game.appendEvent(new GameStarted(gameId, config.handCount(), config.baseBet(),
                 config.operationSeconds(), deadlineMs));
-        game.appendEvent(new BalanceChanged(player.id(), before, player.balance(), -totalBet, "下注"));
 
-        // 第一轮：从庄家开始，依次发放明牌。
-        dealFaceUpRound();
-        // 第二轮：从庄家开始，依次发放暗牌（玩家可以看到自己手牌的暗牌）。
-        dealFaceDownRound();
+        // 第一轮：庄家与每组手牌各发第一张暗牌。
+        dealHoleRound();
+        // 第二轮：各发第二张暗牌；发完后检查玩家 Jack（固定 +400，立即结算锁定）。
+        dealHoleRound();
+        checkPlayerJacks();
 
-        // 玩家初始 21（黑杰克）：直接四倍收益并结束该组，不参与后续比点。
-        for (Hand hand : player.hands()) {
-            if (isInitialBlackjack(hand)) {
-                formJack(hand);
-            }
-        }
-        // 庄家初始 21：仅记录用于揭牌时的特效（比点仍按普通点数进行，不提前泄露）。
         if (dealer.hand().cardCount() == 2
                 && dealer.hand().totalPoints(rules) == rules.bustLimit()) {
             dealer.setInitialTwentyOne(true);
         }
 
         game.setOperationDeadlineMs(deadlineMs);
+        game.setOperationDurationMs(config.operationSeconds() * 1000L);
 
-        // 极端情况：所有手牌都是 JACK，直接进入庄家回合。
+        // 极端情况：所有手牌都是 Jack，直接进入庄家回合。
         if (!player.hands().isEmpty() && player.hands().stream().allMatch(Hand::isDecided)) {
             enterDealerTurn();
         }
@@ -143,8 +150,9 @@ public final class GameEngine {
     // ------------------------------------------------------------------
 
     /**
-     * 多人同桌开局。庄家座位（至多一个）只记录标识，不创建玩家、无手牌与余额；
+     * 多人同桌开局。庄家座位（至多一个）只记录标识，不创建玩家、无手牌；
      * 其在第四轮的决策通过 {@link #dealerStep(DealerChoice)} 注入，超时回落到庄家 AI。
+     * 庄家入局不消耗手牌与筹码：人类庄用自身账号按结算对称支付。
      *
      * @return 按顺序回放的事件列表（含全部座位发牌过程）
      */
@@ -171,12 +179,11 @@ public final class GameEngine {
             }
         }
 
-        String gameId = "g-" + clockMs.getAsLong() + "-" + (++gameIdSeq);
+        String gameId = "g-" + clockMs.getAsLong() + "-" + GLOBAL_GAME_ID_SEQ.incrementAndGet();
         Deck deck = Deck.standard(rules.withJokers(), shuffler);
-        Dealer dealer = new Dealer(new Hand("dealer", Dealer.DEALER_OWNER_ID, 0));
+        Dealer dealer = new Dealer(new Hand(DEALER_HAND_ID, Dealer.DEALER_OWNER_ID));
         this.game = new Game(gameId, rules, config.baseBet(), deck, dealer);
 
-        int totalHands = 0;
         for (TableConfig.SeatConfig seat : config.seats()) {
             if (seat.role() == TableConfig.SeatRole.DEALER) {
                 game.setHumanDealerId(seat.playerId());
@@ -192,66 +199,65 @@ public final class GameEngine {
                     seat.startingBalance(), true);
             game.addPlayer(player);
             for (int i = 1; i <= seat.handCount(); i++) {
-                player.addHand(new Hand("hand-" + seat.playerId() + "-" + i, player.id(),
-                        config.baseBet()));
+                player.addHand(new Hand("hand-" + seat.playerId() + "-" + i, player.id()));
             }
-            totalHands += seat.handCount();
-        }
-
-        // 各玩家底注在开局时一次性扣除（结算时按结果返还）。
-        for (Player player : game.players()) {
-            long totalBet = config.baseBet() * player.hands().size();
-            long before = player.balance();
-            game.adjustBalance(player, -totalBet);
-            game.appendEvent(new BalanceChanged(player.id(), before, player.balance(), -totalBet, "下注"));
         }
 
         long deadlineMs = clockMs.getAsLong() + config.operationSeconds() * 1000L;
-        game.appendEvent(new GameStarted(gameId, totalHands, config.baseBet(),
+        game.appendEvent(new GameStarted(gameId, totalHandCount(), config.baseBet(),
                 config.operationSeconds(), deadlineMs));
 
-        // 第一轮：从庄家开始，按座位依次发放明牌。
-        dealFaceUpRound();
-        // 第二轮：从庄家开始，按座位依次发放暗牌（各自可见自己的暗牌）。
-        dealFaceDownRound();
+        // 第一轮、第二轮：庄家开始按座位各发一张暗牌（各自可见自己的暗牌）。
+        dealHoleRound();
+        dealHoleRound();
 
-        // 玩家初始 21：即时结算（与练习模式一致）。
-        for (Hand hand : game.allHands()) {
-            if (isInitialBlackjack(hand)) {
-                formJack(hand);
-            }
-        }
+        // 第二轮发牌后：检查玩家 Jack（固定 +400，立即结算），庄家 Jack 仅记录待揭牌特效。
+        checkPlayerJacks();
         if (dealer.hand().cardCount() == 2
                 && dealer.hand().totalPoints(rules) == rules.bustLimit()) {
             dealer.setInitialTwentyOne(true);
         }
 
+        // 第三轮按人计时：60 秒 + 4 秒×该玩家手牌组数（§16.4）。
         for (Player player : game.players()) {
-            game.setPlayerDeadline(player.id(), deadlineMs);
+            int seconds = rules.operationSecondsFor(player.hands().size());
+            game.setPlayerDeadline(player.id(), clockMs.getAsLong() + seconds * 1000L,
+                    seconds * 1000L);
         }
         game.setOperationDeadlineMs(deadlineMs);
+        game.setOperationDurationMs(config.operationSeconds() * 1000L);
 
-        // 极端情况：所有手牌都是 JACK，直接进入庄家回合。
+        // 极端情况：所有手牌都是 Jack，直接进入庄家回合。
         if (game.allHands().stream().allMatch(Hand::isDecided)) {
             enterDealerTurn();
         }
         return game.events();
     }
 
+    private int totalHandCount() {
+        return game.allHands().size();
+    }
+
+    /** 第二轮发牌后逐组检查玩家 Jack：固定 +400、立即结算锁定、退出后续流程。 */
+    private void checkPlayerJacks() {
+        for (Hand hand : game.allHands()) {
+            if (isInitialJack(hand)) {
+                formJack(hand);
+            }
+        }
+    }
+
     /** 初始两张牌即 21 点（A+10/J/Q/K 或 A+王）。 */
-    private boolean isInitialBlackjack(Hand hand) {
+    private boolean isInitialJack(Hand hand) {
         return hand.cardCount() == 2 && hand.totalPoints(rules) == rules.bustLimit();
     }
 
-    /** 玩家黑杰克：倍率设为四倍并发事件、即时结算。 */
+    /** 玩家 Jack：立即结算固定收益并锁定（不乘庄家倍率，不受庄家后续操作影响）。 */
     private void formJack(Hand hand) {
         hand.setStatus(HandStatus.JACK);
-        int oldMultiplier = hand.multiplier();
-        hand.setMultiplier(rules.jackMultiplier());
-        game.appendEvent(new MultiplierChanged(hand.id(), oldMultiplier, hand.multiplier(), "JACK"));
-        game.appendEvent(new JackFormed(hand.id(), rules.jackMultiplier()));
-        HandSettlement settlement = settlementCalculator.settle(hand, game.dealer());
-        applySettlement(hand, settlement, false);
+        game.appendEvent(new JackFormed(hand.id(), rules.jackFixedBonus()));
+        HandSettlement settlement = settlementCalculator.compareEarly(hand, game.dealer());
+        applySettlement(hand, settlement);
     }
 
     // ------------------------------------------------------------------
@@ -260,22 +266,27 @@ public final class GameEngine {
 
     public List<GameEvent> playerHit(String playerId, String handId) {
         Player player = findPlayer(playerId);
-        Hand hand = requireActiveHand(player, handId);
+        Hand hand = requirePlayingHand(player, handId);
         clearSinceMark();
 
         Card card = drawCard();
         hand.addCard(card, true);
         game.appendEvent(new CardDealt(hand.id(), player.id(), card, true));
 
-        int oldMultiplier = hand.multiplier();
-        hand.multiplyMultiplier(2); // 每抽一张牌，该组当前倍率 ×2
-        game.appendEvent(new MultiplierChanged(hand.id(), oldMultiplier, hand.multiplier(), "HIT"));
+        if (hand.refreshMultiplier(rules)) {
+            game.appendEvent(new MultiplierChanged(hand.id(), previousMultiplier(hand.cardCount()),
+                    hand.multiplier(), "HIT"));
+        }
 
         int points = hand.totalPoints(rules);
         if (rules.isBust(points)) {
-            bustHand(hand, points);
+            // 爆牌：只标记、不结算、不公开。倍率保留（5 张爆 8x）。
+            hand.setStatus(HandStatus.BUST);
+            game.appendEvent(new HandBusted(hand.id(), points));
         } else if (hand.cardCount() >= rules.fiveDragonCardCount()) {
-            formFiveDragon(hand, points);
+            // 五小龙：12x、自动停牌；不立即结算，等待庄家倍率确定。
+            hand.setStatus(HandStatus.FIVE_DRAGON);
+            game.appendEvent(new FiveDragonFormed(hand.id(), hand.multiplier(), points));
         }
 
         advanceIfRoundComplete();
@@ -284,22 +295,17 @@ public final class GameEngine {
 
     public List<GameEvent> playerStand(String playerId, String handId) {
         Player player = findPlayer(playerId);
-        Hand hand = requireActiveHand(player, handId);
+        Hand hand = requirePlayingHand(player, handId);
         clearSinceMark();
 
-        hand.setStatus(HandStatus.STOOD);
+        hand.setStatus(HandStatus.STAND);
         game.appendEvent(new HandStood(hand.id(), false));
-
-        // 庄家提前比点策略：IMMEDIATE 时对该组立即比点（该组不再参与第四轮结算）。
-        if (dealerAi.earlyComparePolicy() == EarlyComparePolicy.IMMEDIATE && !hand.isSettled()) {
-            settleEarly(hand);
-        }
 
         advanceIfRoundComplete();
         return eventsSinceMark();
     }
 
-    /** 第三轮超时：所有仍在操作中的牌组自动进入待比点状态（练习模式单玩家）。 */
+    /** 第三轮超时：所有仍在操作中的牌组自动停牌（练习模式单玩家）。 */
     public List<GameEvent> forceOperationTimeout() {
         if (game == null || game.phase() != GamePhase.OPERATION) {
             return List.of();
@@ -307,34 +313,29 @@ public final class GameEngine {
         clearSinceMark();
         game.markOperationTimedOut();
         game.appendEvent(new OperationTimedOut(clockMs.getAsLong(), HUMAN_PLAYER_ID));
-        for (Hand hand : game.allHands()) {
-            if (hand.status() == HandStatus.ACTIVE) {
-                hand.setStatus(HandStatus.STOOD);
-                game.appendEvent(new HandStood(hand.id(), true));
-            }
-        }
+        standAllPlaying();
         enterDealerTurn();
         return eventsSinceMark();
     }
 
     /**
-     * 联机模式按人超时：仅把该玩家名下仍在操作中的牌组自动停牌（其余玩家不受影响）。
-     * 该玩家没有 ACTIVE 手牌时为空操作；全员结束后自动进入庄家回合。
+     * 联机模式按人超时（或断线）：仅把该玩家仍在操作中的牌组自动停牌（其余玩家不受影响）。
+     * 该玩家没有 PLAYING 手牌时为空操作；全员结束后自动进入庄家回合。
      */
     public List<GameEvent> forcePlayerTimeout(String playerId) {
         if (game == null || game.phase() != GamePhase.OPERATION) {
             return List.of();
         }
         Player player = findPlayer(playerId);
-        boolean anyActive = player.hands().stream().anyMatch(h -> h.status() == HandStatus.ACTIVE);
-        if (!anyActive) {
+        boolean anyPlaying = player.hands().stream().anyMatch(h -> h.status() == HandStatus.PLAYING);
+        if (!anyPlaying) {
             return List.of();
         }
         clearSinceMark();
         game.appendEvent(new OperationTimedOut(clockMs.getAsLong(), playerId));
         for (Hand hand : player.hands()) {
-            if (hand.status() == HandStatus.ACTIVE) {
-                hand.setStatus(HandStatus.STOOD);
+            if (hand.status() == HandStatus.PLAYING) {
+                hand.setStatus(HandStatus.STAND);
                 game.appendEvent(new HandStood(hand.id(), true));
             }
         }
@@ -342,8 +343,17 @@ public final class GameEngine {
         return eventsSinceMark();
     }
 
+    private void standAllPlaying() {
+        for (Hand hand : game.allHands()) {
+            if (hand.status() == HandStatus.PLAYING) {
+                hand.setStatus(HandStatus.STAND);
+                game.appendEvent(new HandStood(hand.id(), true));
+            }
+        }
+    }
+
     // ------------------------------------------------------------------
-    // 第四轮：庄家决策（每次 dealerStep 只执行一步，便于前端逐帧演出）
+    // 第四轮：庄家决策（揭双暗牌 → 提前比点 / 抽牌 / 停牌）
     // ------------------------------------------------------------------
 
     public record DealerStepResult(List<GameEvent> events, boolean dealerDone) {
@@ -356,7 +366,7 @@ public final class GameEngine {
 
     /**
      * 庄家回合推进一步。choice 非空时以该决策替代庄家 AI（人类庄家注入），
-     * 为空时由庄家 AI 决策。暗牌未揭开的第一次调用只负责揭牌，忽略 choice。
+     * 为空时由庄家 AI 决策。庄家暗牌已在进入庄家回合时自动揭开（§enterDealerTurn）。
      */
     public DealerStepResult dealerStep(DealerChoice choice) {
         requirePhase(GamePhase.DEALER_TURN);
@@ -364,16 +374,9 @@ public final class GameEngine {
         Hand dealerHand = dealer.hand();
         clearSinceMark();
 
-        // 第一步：揭开暗牌。
+        // 防御：暗牌未揭（正常流程已在阶段切换时自动揭开）则先补揭。
         if (!dealer.isHoleRevealed()) {
-            dealer.markHoleRevealed();
-            int total = dealerHand.totalPoints(rules);
-            game.appendEvent(new DealerHoleRevealed(dealerHand.cards().get(1).card(), total));
-            // 庄家黑杰克：仅播放特效，比点仍按普通点数继续（不移交特殊结算）。
-            if (dealer.isInitialTwentyOne()) {
-                game.appendEvent(new DealerBlackjack(total));
-            }
-            return new DealerStepResult(eventsSinceMark(), false);
+            revealDealerHoleCards();
         }
 
         // 防御：已结束却再次调用。
@@ -396,6 +399,10 @@ public final class GameEngine {
 
         Card card = drawCard();
         dealerHand.addCard(card, true);
+        if (dealerHand.refreshMultiplier(rules)) {
+            game.appendEvent(new MultiplierChanged(DEALER_HAND_ID,
+                    rules.multiplierFor(cardCount, false), dealerHand.multiplier(), "DEALER_HIT"));
+        }
         int newTotal = dealerHand.totalPoints(rules);
         game.appendEvent(new DealerDrew(card, newTotal));
 
@@ -414,26 +421,106 @@ public final class GameEngine {
         return new DealerStepResult(eventsSinceMark(), false);
     }
 
+    /**
+     * 庄家提前比点：指定一组已结束玩家操作、尚未结算的手牌，
+     * 揭开其两张暗牌并按当前倍率当场结算锁定（§10.1）。
+     *
+     * <p>第三轮（玩家操作阶段）即可对已停牌的手牌比点，无需等到全员结束操作，
+     * 也无需先揭开庄家自己的暗牌。</p>
+     */
+    public List<GameEvent> dealerCompare(String handId) {
+        requireDealerActionPhase();
+        clearSinceMark();
+
+        Hand hand = game.allHands().stream()
+                .filter(h -> h.id().equals(handId))
+                .findFirst()
+                .orElseThrow(() -> new GameRuleException(GameRuleException.HAND_NOT_FOUND,
+                        "手牌不存在: " + handId));
+        if (!hand.isDecided()) {
+            throw new GameRuleException(GameRuleException.HAND_NOT_ACTIVE,
+                    "只能与已结束操作的手牌比点（该组仍在操作中）");
+        }
+        if (hand.isSettled()) {
+            throw new GameRuleException(GameRuleException.INVALID_ACTION,
+                    "该组手牌已经结算，不能重复比点");
+        }
+
+        // 比点才揭示玩家暗牌；结算当场锁定，之后庄家倍率变化不再影响该组。
+        for (int i = 0; i < hand.cardCount(); i++) {
+            if (!hand.cards().get(i).faceUp()) {
+                hand.revealCard(i);
+                game.appendEvent(new CardRevealed(hand.id(), i, hand.cards().get(i).card()));
+            }
+        }
+        HandSettlement settlement = settlementCalculator.compareEarly(hand, game.dealer());
+        applySettlement(hand, settlement);
+        return eventsSinceMark();
+    }
+
+    /**
+     * 可提前比点的手牌 id 列表（已结束操作且尚未结算；不向庄家透露爆牌等内部状态）。
+     */
+    public List<String> earlyCompareCandidates() {
+        if (game == null || game.phase() != GamePhase.DEALER_TURN) {
+            return List.of();
+        }
+        return game.allHands().stream()
+                .filter(Hand::isCompareEligible)
+                .map(Hand::id)
+                .toList();
+    }
+
+    /**
+     * 系统庄自动提前比点：随机选择约一半符合条件的手牌（向下取整，§16.5），
+     * 逐一比点结算。每局调用一次（由桌层控制时机）。
+     */
+    public List<GameEvent> dealerAutoCompare() {
+        requirePhase(GamePhase.DEALER_TURN);
+        List<String> candidates = new ArrayList<>(earlyCompareCandidates());
+        if (candidates.isEmpty()) {
+            return List.of();
+        }
+        int count = Math.floorDiv(candidates.size(), 2);
+        if (count <= 0) {
+            return List.of();
+        }
+        java.util.Collections.shuffle(candidates, random);
+        clearSinceMark();
+        for (int i = 0; i < count; i++) {
+            compareAndSettle(candidates.get(i));
+        }
+        return eventsSinceMark();
+    }
+
+    private void compareAndSettle(String handId) {
+        Hand hand = game.allHands().stream()
+                .filter(h -> h.id().equals(handId))
+                .findFirst()
+                .orElseThrow();
+        for (int i = 0; i < hand.cardCount(); i++) {
+            if (!hand.cards().get(i).faceUp()) {
+                hand.revealCard(i);
+                game.appendEvent(new CardRevealed(hand.id(), i, hand.cards().get(i).card()));
+            }
+        }
+        HandSettlement settlement = settlementCalculator.compareEarly(hand, game.dealer());
+        applySettlement(hand, settlement);
+    }
+
     // ------------------------------------------------------------------
     // 内部流转
     // ------------------------------------------------------------------
 
-    private void dealFaceUpRound() {
-        dealTo(dealerHand(), true);
-        for (Player player : game.players()) {
-            for (Hand hand : player.hands()) {
-                dealTo(hand, true);
-            }
-        }
-    }
-
-    private void dealFaceDownRound() {
+    /** 发一整轮暗牌：庄家开始，按座位依次给每组手牌发一张暗牌。 */
+    private void dealHoleRound() {
         dealTo(dealerHand(), false);
         for (Player player : game.players()) {
             for (Hand hand : player.hands()) {
                 dealTo(hand, false);
-                // 玩家可以看到自己手牌的暗牌：发出暗牌后立即生成对其可见的翻开事件。
-                game.appendEvent(new CardRevealed(hand.id(), 1, hand.cards().get(1).card()));
+                // 玩家可以看到自己手牌的暗牌：发出暗牌后生成对其可见的翻开事件。
+                int index = hand.cardCount() - 1;
+                game.appendEvent(new CardRevealed(hand.id(), index, hand.cards().get(index).card()));
             }
         }
     }
@@ -444,39 +531,37 @@ public final class GameEngine {
         game.appendEvent(new CardDealt(hand.id(), hand.ownerId(), card, faceUp));
     }
 
-    private void bustHand(Hand hand, int points) {
-        hand.setStatus(HandStatus.BUSTED);
-        game.appendEvent(new HandBusted(hand.id(), points));
-        HandSettlement settlement = settlementCalculator.settle(hand, game.dealer());
-        applySettlement(hand, settlement, false);
+    /** 第四轮结束：以庄家当前状态与倍率结算所有未结算牌组，并进入 SETTLED。 */
+    private void finishRound() {
+        List<HandSettlement> settlements = settlementCalculator.settle(game);
+        for (HandSettlement settlement : settlements) {
+            Hand hand = findHandById(settlement.handId());
+            applySettlement(hand, settlement);
+        }
+        GamePhase old = game.phase();
+        game.setPhase(GamePhase.SETTLED);
+        game.appendEvent(new PhaseChanged(old.name(), GamePhase.SETTLED.name()));
     }
 
-    private void formFiveDragon(Hand hand, int points) {
-        int oldMultiplier = hand.multiplier();
-        hand.multiplyMultiplier(rules.fiveDragonBonusMultiplier()); // 额外倍率 ×3
-        hand.setStatus(HandStatus.FIVE_DRAGON); // 五小龙自动结束该组操作
-        game.appendEvent(new MultiplierChanged(hand.id(), oldMultiplier, hand.multiplier(), "FIVE_DRAGON"));
-        game.appendEvent(new FiveDragonFormed(hand.id(), hand.multiplier(), points));
-    }
-
-    private void settleEarly(Hand hand) {
-        HandSettlement settlement = settlementCalculator.settleEarly(hand, game.dealer());
-        applySettlement(hand, settlement, true);
-    }
-
-    private void applySettlement(Hand hand, HandSettlement settlement, boolean silentEvent) {
+    /**
+     * 应用一笔结算：锁定到手牌、广播 HandSettled、按对称金额双向入账。
+     * 幂等来源：hand.settled 标记（同一手牌只可能到达这里一次）。
+     */
+    private void applySettlement(Hand hand, HandSettlement settlement) {
         hand.markSettled(settlement);
-        game.appendEvent(new HandSettled(hand.id(), settlement.outcome(), settlement.bet(),
-                settlement.payout(), settlement.netProfit(), settlement.multiplier(),
+        game.appendEvent(new HandSettled(hand.id(), settlement.outcome(),
+                settlement.playerMultiplier(), settlement.dealerMultiplier(), settlement.amount(),
+                settlement.playerDelta(), settlement.dealerDelta(),
                 settlement.earlyComparison(), settlement.note()));
-        long payout = settlement.payout();
-        // payout 为负（爆牌且倍率 ≥2）表示在已扣底注之外需额外赔付差额
-        if (payout != 0) {
+        if (settlement.playerDelta() != 0) {
             Player owner = findPlayer(hand.ownerId());
             long before = owner.balance();
-            game.adjustBalance(owner, payout);
-            game.appendEvent(new BalanceChanged(owner.id(), before, owner.balance(), payout,
-                    settlement.outcome().name()));
+            game.adjustBalance(owner, settlement.playerDelta());
+            game.appendEvent(new BalanceChanged(owner.id(), before, owner.balance(),
+                    settlement.playerDelta(), settlement.outcome().name()));
+        }
+        if (settlement.dealerDelta() != 0) {
+            game.adjustDealerDelta(settlement.dealerDelta());
         }
     }
 
@@ -488,24 +573,32 @@ public final class GameEngine {
         }
     }
 
+    /** 所有手牌都结束操作后自动进入庄家回合；此时无任何操作空间，庄家暗牌立即自动亮出。 */
     private void enterDealerTurn() {
         if (game.phase() == GamePhase.OPERATION) {
             GamePhase old = game.phase();
             game.setPhase(GamePhase.DEALER_TURN);
             game.appendEvent(new PhaseChanged(old.name(), GamePhase.DEALER_TURN.name()));
+            revealDealerHoleCards();
         }
     }
 
-    /** 第四轮结束：结算所有未结算牌组并进入 SETTLED。 */
-    private void finishRound() {
-        List<HandSettlement> settlements = settlementCalculator.settle(game);
-        for (HandSettlement settlement : settlements) {
-            Hand hand = findHandById(settlement.handId());
-            applySettlement(hand, settlement, false);
+    /** 揭开庄家全部暗牌（公开事件；庄家 Jack 在此对外表现）。 */
+    private void revealDealerHoleCards() {
+        Dealer dealer = game.dealer();
+        if (dealer.isHoleRevealed()) {
+            return;
         }
-        GamePhase old = game.phase();
-        game.setPhase(GamePhase.SETTLED);
-        game.appendEvent(new PhaseChanged(old.name(), GamePhase.SETTLED.name()));
+        dealer.markHoleRevealed();
+        Hand dealerHand = dealer.hand();
+        for (int i = 0; i < dealerHand.cardCount(); i++) {
+            game.appendEvent(new CardRevealed(DEALER_HAND_ID, i, dealerHand.cards().get(i).card()));
+        }
+        int total = dealerHand.totalPoints(rules);
+        game.appendEvent(new DealerHoleRevealed(total));
+        if (dealer.isInitialTwentyOne()) {
+            game.appendEvent(new DealerBlackjack(total));
+        }
     }
 
     private Card drawCard() {
@@ -514,6 +607,11 @@ public final class GameEngine {
             game.appendEvent(new DeckReshuffled());
         }
         return game.deck().draw();
+    }
+
+    /** 该组上一档张数对应的倍率（MultiplierChanged 事件的 oldValue）。 */
+    private int previousMultiplier(int cardCount) {
+        return rules.multiplierFor(cardCount - 1, false);
     }
 
     // ------------------------------------------------------------------
@@ -538,11 +636,11 @@ public final class GameEngine {
                 .orElseThrow(() -> new GameRuleException(GameRuleException.HAND_NOT_FOUND, "手牌不存在: " + handId));
     }
 
-    private Hand requireActiveHand(Player player, String handId) {
+    private Hand requirePlayingHand(Player player, String handId) {
         requirePhase(GamePhase.OPERATION);
         Hand hand = player.findHand(handId)
                 .orElseThrow(() -> new GameRuleException(GameRuleException.HAND_NOT_FOUND, "手牌不存在: " + handId));
-        if (hand.status() != HandStatus.ACTIVE) {
+        if (hand.status() != HandStatus.PLAYING) {
             throw new GameRuleException(GameRuleException.HAND_NOT_ACTIVE,
                     "手牌 " + handId + " 已结束操作（" + hand.status() + "），不能再操作");
         }
@@ -556,6 +654,18 @@ public final class GameEngine {
         if (game.phase() != phase) {
             throw new GameRuleException(GameRuleException.PHASE_NOT_ALLOWED,
                     "当前阶段为 " + game.phase() + "，需要 " + phase);
+        }
+    }
+
+    /** 庄家主动操作（提前比点）允许的阶段：第三轮玩家操作阶段（对已停牌手牌）与第四轮庄家回合。 */
+    private void requireDealerActionPhase() {
+        if (game == null) {
+            throw new GameRuleException(GameRuleException.GAME_FINISHED, "尚未开始对局");
+        }
+        GamePhase phase = game.phase();
+        if (phase != GamePhase.OPERATION && phase != GamePhase.DEALER_TURN) {
+            throw new GameRuleException(GameRuleException.PHASE_NOT_ALLOWED,
+                    "当前阶段为 " + phase + "，不能进行提前比点");
         }
     }
 

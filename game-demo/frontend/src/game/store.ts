@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { api, ApiError, type StartParams } from '../api/client'
 import { AudioManager, type SoundId } from '../audio/AudioManager'
-import { tierOf } from './pressure'
+import { settleIntensity, tierOf } from './pressure'
 import { fxBus } from '../effects/fxBus'
 import type {
   DisplayCard,
@@ -256,7 +256,8 @@ export const useGameStore = create<StoreState>((set, get) => {
             h.cards.push(card)
             refreshPoints(h)
           })
-          AudioManager.play('deal')
+          // 发牌（暗牌轮）与抽牌（明牌 HIT）区分音色（§14.4）
+          AudioManager.play(ev.faceUp ? 'draw' : 'deal')
         }
         break
       }
@@ -413,7 +414,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         switch (ev.outcome) {
           case 'WIN':
             AudioManager.play('win')
-            fxBus.emit({ effect: 'win', anchorId: ev.handId, intensity: 1 })
+            fxBus.emit({ effect: 'win', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
             get().pushTicker(
               `${ev.handId} 胜利！${ev.amount > 0 ? `收益 +${ev.playerDelta}（100×${ev.playerMultiplier}×${ev.dealerMultiplier}）` : ''}`,
               'good')
@@ -423,7 +424,7 @@ export const useGameStore = create<StoreState>((set, get) => {
             break
           case 'LOSE':
             AudioManager.play('lose')
-            fxBus.emit({ effect: 'lose', anchorId: ev.handId, intensity: 1 })
+            fxBus.emit({ effect: 'lose', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
             get().pushTicker(`${ev.handId} 落败，支付 ${-ev.playerDelta}（100×${ev.playerMultiplier}×${ev.dealerMultiplier}）`, 'bad')
             break
           case 'PUSH':

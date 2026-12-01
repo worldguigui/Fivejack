@@ -491,18 +491,27 @@ button {
 .pressure-3 { --pv: 0.58; }
 .pressure-4 { --pv: 0.74; }
 .pressure-5 { --pv: 0.92; }
+/* 12x 五小龙专属（§14.2）：金色气氛，与红系压迫明确区分（单人/联机共用） */
 
 .pressure-1 .pressure-vignette { opacity: 0.5; }
 .pressure-2 .pressure-vignette { opacity: 0.75; }
 .pressure-3 .pressure-vignette { opacity: 0.9; }
 .pressure-4 .pressure-vignette { opacity: 1; }
-.pressure-5 .pressure-vignette { opacity: 1; }
+.pressure-5 .pressure-vignette {
+  opacity: 1;
+  background: radial-gradient(
+    closest-side,
+    transparent 40%,
+    rgba(122, 86, 14, calc(var(--pv, 0) * 0.5)) 76%,
+    rgba(26, 16, 2, var(--pv, 0)) 100%
+  );
+}
 
 /* 卡牌边缘暗红光效随层级增强（层 2 起） */
 .pressure-2 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(163, 38, 56, 0.35)); }
 .pressure-3 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 10px rgba(163, 38, 56, 0.6)); }
 .pressure-4 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 15px rgba(212, 53, 42, 0.75)); }
-.pressure-5 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 20px rgba(212, 53, 42, 0.95)); }
+.pressure-5 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 18px rgba(255, 176, 46, 0.85)); }
 
 /* 呼吸效果（层 3 起，幅度克制保证可读性） */
 .pressure-3 .card-inner { animation: breathe 3.4s ease-in-out infinite; }
@@ -516,7 +525,7 @@ button {
 
 /* 高层级局部光线扭曲：轻微明暗脉动 */
 .pressure-4 .hand-panel { animation: panel-pulse 2.8s ease-in-out infinite; }
-.pressure-5 .hand-panel { animation: panel-pulse 2s ease-in-out infinite; }
+.pressure-5 .hand-panel { animation: panel-pulse 2s ease-in-out infinite; border-color: rgba(255, 176, 46, 0.55); }
 
 @keyframes panel-pulse {
   0%, 100% { box-shadow: inset 0 0 24px rgba(0,0,0,.4), 0 4px 18px rgba(0,0,0,.35), 0 0 12px rgba(163,38,56,.18); }

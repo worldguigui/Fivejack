@@ -319,3 +319,38 @@ body.body-scroll {
   right: 16px;
   z-index: 40;
 }
+
+/* ------------------------------------------------------------------
+   倍率压迫（联机，§14.2）：复用全局 pressure-N 变量，仅作用于本组区域；
+   12x（tier 5）为五小龙专属金色气氛；对手手牌按公开张数给危险光晕（不区分爆/五龙）。
+   ------------------------------------------------------------------ */
+.own-hand { position: relative; }
+.own-hand .pressure-vignette {
+  inset: -16px;
+  border-radius: 16px;
+  z-index: 0;
+}
+.own-hand > * { position: relative; z-index: 1; }
+.own-hand.pressure-3 { box-shadow: 0 0 14px rgba(163, 38, 56, 0.4); }
+.own-hand.pressure-5 {
+  box-shadow: 0 0 18px rgba(255, 176, 46, 0.55);
+  border-color: rgba(255, 176, 46, 0.6);
+}
+
+/* 对手手牌：公开张数推导的危险光晕（tier 0~3）；已结算后恢复中性 */
+.opp-hand { transition: box-shadow 0.5s, border-color 0.5s; border-radius: 8px; }
+.opp-hand.opp-pressure-1 { box-shadow: 0 0 6px rgba(163, 38, 56, 0.25); }
+.opp-hand.opp-pressure-2 { box-shadow: 0 0 9px rgba(163, 38, 56, 0.4); }
+.opp-hand.opp-pressure-3 { box-shadow: 0 0 12px rgba(212, 53, 42, 0.55); }
+.opp-hand.opp-settled { box-shadow: none; }
+
+/* 倍率徽章变化动画：数值即 key，倍率提升时弹跳强调（§14.2 明显反馈） */
+@keyframes mult-pop {
+  0% { transform: scale(1.7); color: #ffd873; text-shadow: 0 0 12px rgba(255, 216, 115, 0.9); }
+  100% { transform: scale(1); }
+}
+.own-hand .mult-pop {
+  display: inline-block;
+  font-weight: 700;
+  animation: mult-pop 0.5s ease-out;
+}

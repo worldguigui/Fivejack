@@ -1,5 +1,9 @@
 import { useEffect, useState } from 'react'
 import PlayingCard from '../cards/PlayingCard'
+import EffectsCanvas from '../effects/EffectsCanvas'
+import { registerAnchor } from '../effects/anchors'
+import { AudioManager } from '../audio/AudioManager'
+import { tierOf, tierForKnownCards } from '../game/pressure'
 import type { CardView, HandView, PlayerView } from '../game/types'
 import { useOnlineStore } from './store'
 
@@ -62,7 +66,11 @@ function OppCard({ p, onCompare, canCompare }: { p: PlayerView; onCompare?: (han
       <div className="opp-name">{p.name}</div>
       <div className="opp-hands">
         {p.hands.map((h: HandView) => (
-          <div key={h.id} className="opp-hand">
+          <div
+            key={h.id}
+            className={`opp-hand opp-pressure-${tierForKnownCards(h.cards.length)}${h.result ? ' opp-settled' : ''}`}
+            ref={(el) => registerAnchor(h.id, el)}
+          >
             <Cards cards={h.cards} w={30} />
             <span className="pts">{handStatusText(h)}</span>
             {canCompare && !h.settled && h.status !== 'PLAYING' && onCompare && (
@@ -97,6 +105,15 @@ export default function OnlineGameScreen() {
   const dealerCompare = useOnlineStore((s) => s.dealerCompare)
   const rematch = useOnlineStore((s) => s.rematch)
   const leaveRoom = useOnlineStore((s) => s.leaveRoom)
+  const [muted, setMuted] = useState(() => localStorage.getItem('fd-muted') === '1')
+
+  const toggleMute = () => {
+    const next = !muted
+    setMuted(next)
+    localStorage.setItem('fd-muted', next ? '1' : '0')
+    AudioManager.init()
+    AudioManager.setMuted(next)
+  }
 
   if (!room || !game) return null
   const isHouseViewer = game.player === null
@@ -130,6 +147,7 @@ export default function OnlineGameScreen() {
 
   return (
     <div className="online-shell">
+      <EffectsCanvas />
       <div className="game-shell">
       <div className="game-header">
         <span>
@@ -140,6 +158,14 @@ export default function OnlineGameScreen() {
         </span>
         <span>
           {!connected && <span className="chip badge-off" style={{ marginRight: 8 }}>重连中…</span>}
+          <button
+            className={`chip${muted ? ' badge-off' : ''}`}
+            style={{ marginRight: 8, cursor: 'pointer' }}
+            onClick={toggleMute}
+            title={muted ? '开启声音' : '静音'}
+          >
+            {muted ? '♪ 静音' : '♪ 声音'}
+          </button>
           {!isHouseViewer && <span className="chip">{nickname} 筹码 {game.player?.balance ?? balance}</span>}
           {isHumanDealer && <span className="chip">庄家本局 {game.dealer.roundDelta > 0 ? '+' : ''}{game.dealer.roundDelta}</span>}
           <button className="btn-danger" onClick={leaveRoom}>退出房间</button>
@@ -147,7 +173,7 @@ export default function OnlineGameScreen() {
       </div>
 
       {/* 庄家区 */}
-      <div className="dealer-zone">
+      <div className="dealer-zone" ref={(el) => registerAnchor('dealer', el)}>
         <div className="dealer-cards">
           {game.dealer.cards.map((c, i) => (
             <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
@@ -197,7 +223,12 @@ export default function OnlineGameScreen() {
           )}
           <div className="own-hands">
             {ownHands.map((h) => (
-              <div key={h.id} className={`own-hand${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}`}>
+              <div
+                key={h.id}
+                className={`own-hand pressure-${tierOf(h.multiplier ?? 0)}${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}`}
+                ref={(el) => registerAnchor(h.id, el)}
+              >
+                <div className="pressure-vignette" aria-hidden="true" />
                 <div className="cards">
                   {h.cards.map((c, i) => (
                     <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
@@ -205,7 +236,7 @@ export default function OnlineGameScreen() {
                 </div>
                 <div className="hand-meta">
                   <span className="points-pill">{h.visiblePoints} 点</span>
-                  <span>{h.multiplier === null ? '×?' : `×${h.multiplier}`}</span>
+                  <span key={h.multiplier ?? 'x'} className="mult-pop">{h.multiplier === null ? '×?' : `×${h.multiplier}`}</span>
                   <span>{STATUS_TEXT[h.status] ?? h.status}</span>
                   {h.result && (
                     <span className={`outcome-tag ${outcomeKind(h.result.outcome)}`}>

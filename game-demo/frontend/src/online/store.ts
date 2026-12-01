@@ -9,7 +9,11 @@
 import { create } from 'zustand'
 import { ApiError, api } from '../api/client'
 import type { GameView, RoomView, WelcomeData, ErrorData, AuthResult } from '../net/protocol'
+import type { GameEvent } from '../game/types'
 import { WsClient } from '../net/ws'
+import { AudioManager, type SoundId } from '../audio/AudioManager'
+import { fxBus } from '../effects/fxBus'
+import { settleIntensity, tierOf } from '../game/pressure'
 
 const TOKEN_KEY = 'fd-token'
 
@@ -68,6 +72,105 @@ let client: WsClient | null = null
 /** 用户主动退出的房间：服务端仍会对其推送 room.view（座位保留/结算），全部忽略。 */
 let ignoredRoomId: string | null = null
 
+/**
+ * 事件 → 音效/特效反馈（§14.3/§14.4）。
+ * newEvents 已由服务端按观察者权限过滤（无权信息不下发），可直接驱动；
+ * 爆牌/五小龙反馈只下发给拥有者本人，天然满足"爆牌反馈不伪装成结算、不向庄家泄露"。
+ */
+function playEventFeedback(events: GameEvent[]): void {
+  if (events.length === 0) return
+  AudioManager.init()
+  AudioManager.setMuted(localStorage.getItem('fd-muted') === '1')
+  AudioManager.setVolume(Number(localStorage.getItem('fd-volume') ?? '0.7'))
+  for (const ev of events) {
+    switch (ev.type) {
+      case 'CardDealt':
+        if (ev.handId === 'dealer') {
+          AudioManager.play('deal', { volume: 0.8 })
+          fxBus.emit({ effect: 'dealerglow', anchorId: 'dealer', intensity: 0.4 })
+        } else {
+          // 发牌（暗牌轮）与抽牌（明牌 HIT）区分音色（§14.4），与单人模式一致
+          AudioManager.play(ev.faceUp ? 'draw' : 'deal')
+        }
+        break
+      case 'CardRevealed':
+        AudioManager.play('flip')
+        break
+      case 'MultiplierChanged': {
+        const tier = Math.min(5, tierOf(ev.newValue) || 1)
+        AudioManager.play(`multiplier${tier}` as SoundId, { throttleMs: 120 })
+        fxBus.emit({ effect: 'multiplier', anchorId: ev.handId, intensity: tierOf(ev.newValue) / 5 })
+        break
+      }
+      case 'HandStood':
+        AudioManager.play('stamp')
+        break
+      case 'HandBusted': // 仅拥有者本人收到
+        AudioManager.play('bust')
+        fxBus.emit({ effect: 'bust', anchorId: ev.handId, intensity: 0.7 })
+        break
+      case 'JackFormed':
+        AudioManager.play('jack')
+        fxBus.emit({ effect: 'jack', anchorId: ev.handId, intensity: 1 })
+        break
+      case 'FiveDragonFormed': // 仅拥有者本人收到
+        AudioManager.play('fiveDragon')
+        fxBus.emit({ effect: 'dragon', anchorId: ev.handId, intensity: 1 })
+        break
+      case 'OperationTimedOut':
+        AudioManager.play('timeout')
+        break
+      case 'DealerHoleRevealed':
+        AudioManager.play('dealerReveal')
+        fxBus.emit({ effect: 'reveal', anchorId: 'dealer', intensity: 1 })
+        break
+      case 'DealerDrew':
+        AudioManager.play('dealerHit', { throttleMs: 100 })
+        break
+      case 'DealerStood':
+        AudioManager.play('stamp', { volume: 0.7 })
+        break
+      case 'DealerBusted':
+        AudioManager.play('dealerBust')
+        fxBus.emit({ effect: 'dealerbust', anchorId: 'dealer', intensity: 1 })
+        break
+      case 'DealerFiveDragon':
+        AudioManager.play('fiveDragon')
+        fxBus.emit({ effect: 'dragon', anchorId: 'dealer', intensity: 0.9 })
+        break
+      case 'DealerBlackjack':
+        AudioManager.play('jack')
+        fxBus.emit({ effect: 'jack', anchorId: 'dealer', intensity: 0.6 })
+        break
+      case 'HandSettled':
+        switch (ev.outcome) {
+          case 'WIN':
+            AudioManager.play('win')
+            fxBus.emit({ effect: 'win', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
+            break
+          case 'LOSE':
+            AudioManager.play('lose')
+            fxBus.emit({ effect: 'lose', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
+            break
+          case 'PUSH':
+            AudioManager.play('push')
+            fxBus.emit({ effect: 'push', anchorId: ev.handId, intensity: 0.6 })
+            break
+          case 'JACK_WIN':
+            // Jack 音效已由 JackFormed 播放，这里补结算光环
+            fxBus.emit({ effect: 'jack', anchorId: ev.handId, intensity: 0.8 })
+            break
+        }
+        break
+      case 'PhaseChanged':
+        AudioManager.play('phase')
+        break
+      default:
+        break
+    }
+  }
+}
+
 function ensureClient(token: string): WsClient {
   if (client) client.close()
   client = new WsClient(token)
@@ -121,6 +224,10 @@ function ensureClient(token: string): WsClient {
           // 玩家观察者可从快照自见余额；庄家观察者的余额统一由 balance.sync 维护
           balance: view.player?.balance ?? cur.balance,
         })
+        // 服务端确认的事件 → 音效/特效反馈（首次接入的全量快照不回放历史反馈）
+        if (cur.game && cur.room && cur.room.roomId !== ignoredRoomId) {
+          playEventFeedback(view.newEvents)
+        }
         // 匹配组桌/开局时 room.view（PLAYING）先于首份 game.view 到达，
         // 期间 /game 路由守卫会因 game 为空弹回 /room；快照到达后补一次导航。
         if (cur.room && cur.room.roomId !== ignoredRoomId && cur.room.status === 'PLAYING') {

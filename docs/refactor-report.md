@@ -311,3 +311,67 @@ ui-drive 全绿（页面无错误）；DOM/截图核验压迫 class 随 HIT 从 
 
 **Git**：本轮改动提交于临时分支 `feature/tmp-agent`（提交 fda90d4 及后续文档提交），
 已推送至 origin；main 分支未做任何自主操作。
+
+---
+
+## 13. 需求补充：倍率压迫视觉系统重构（2026-12-02）
+
+### 原有视觉实现的问题
+1. 倍率反馈主体是金红色圆环向外扩散（EffectsCanvas 'multiplier'：`tex:'ring'` 扩散 + 红火星上飘）——
+   是"升级/奖励"语言，与风险累积压迫感相悖。
+2. 只有手牌局部暗角，**没有全局环境层**：一组手牌 8x 时整桌依旧明亮。
+3. 单机（HandPanel）与联机（own-hand）是两套 DOM/样式，联机仅有简版 vignette+box-shadow。
+4. `panel-pulse` 是 box-shadow 持续动画（逐帧重绘）；`mult-tier-4` 旧档位语义残留。
+
+### 新视觉系统结构（三层）
+1. **全局环境层**（`components/pressure/AmbientPressure.tsx` + `.ambient-N` 样式）：
+   fixed 全屏层，四个构成层（椭圆暗角/上渐晕/下渐晕/色温垫色）独立取值，离散等级
+   0..4 切换 + opacity transition 0.9s——平滑、**持续存在**、GPU 合成无重绘；
+   tier≥3 追加低频呼吸（opacity 0.88~1）。
+2. **手牌区域层**（`PressureVignette.tsx` + `.pressure-N`）：`--pv`（暗部浓度）与
+   `--spot`（中心亮区半径）两个独立变量——8x 起"局部光照收缩"（亮区从 54% 缩到 24%），
+   不只是加深；面板底色/边框随等级变化。
+3. **牌面层**：`.pressure-N .card-svg` 静态 filter 收紧边缘；8x 起牌面表面
+   `radial-gradient` 光照收缩（::after opacity）；12x 金色 card glow。
+
+### 全局环境与局部手牌联动（聚合算法）
+`pressure.ts#ambientLevel(hands)`：
+- **只统计未结算手牌**（settled 排除——已结算不再是风险来源；例：8x 已结算 + 1x 进行中
+  → 环境不被 8x 影响，用户强调点）；
+- 基准 = 未结算手牌最高风险层级；另有 ≥2 组未结算 tier≥2 时环境再压一档（封顶 4）；
+  不做倍率相加；
+- 12x（tier5）在环境层按 3 计——金色专属表现在局部层，不推高全局红系压暗；
+- 全部结算 → 0，环境恢复。
+
+### 单机联机统一
+- 共用：`tierOf`/`tierForKnownCards`/`settleIntensity`/`ambientLevel`（状态映射）、
+  `AmbientPressure`/`PressureVignette`/`MultiplierBadge`（视觉组件）、
+  `.pressure-N`/`.ambient-N`（等级样式）、PlayingCard 牌面层、AudioManager（音效）。
+- 各模式只提供状态：练习从 `display.hands` 聚合；联机从 `tablePlayers + player` 聚合
+  （他人隐藏倍率按公开卡数推导层级，无泄露）。
+- `EffectsCanvas` 'multiplier' 特效重写为**暗影侵蚀**：暗色烟尘（normal 混合、smoke 贴图）
+  自手牌四周向内飘聚，去金红圆环；低粒子量（8~16）。
+
+### 音效
+现有 AudioManager 已具备节流/静音/音量/事件绑定，未重复实现；本轮仅保持事件映射并同步
+两模式一致。
+
+### 性能检查
+- `panel-pulse` 由 box-shadow 逐帧动画改为**伪元素 opacity**（预渲染阴影 + 合成层过渡）；
+- 全局层/暗角/光照收缩均为 `background`/`opacity` 预设切换 + transition；
+- 呼吸动画用 transform；粒子量封顶（MAX_PARTICLES 已有）；
+- AmbientPressure memo + 离散 level，避免快照更新引发无意义重渲染。
+
+### 验证（真实浏览器 + 截图）
+- 练习模式逐级 HIT：1x→ambient-0/pressure-0；2x→ambient-1/pressure-1；
+  4x→ambient-2/pressure-2；5 张爆牌→ambient-3/pressure-3（×8）；5 张五龙→
+  ambient-3/pressure-5（×12 金色）；其余手牌保持 pressure-0 不被波及；
+  结算后 ambient 恢复 0。截图：practice-tier-1x/2x/4x/8x/12x/settled.png。
+- 联机模式同序列断言：2x→pressure-1+ambient-1、4x→pressure-2+ambient-2、
+  另一手 pressure-0 不受影响、结算后 ambient-0。截图 online-tier-1x/2x/4x/settled.png。
+  （验证中发现联机漏挂 AmbientPressure，已补齐并复验。）
+- 回归：后端 110/110、ws-smoke 35/35、playthrough、ui-online、ui-drive 全绿无页面错误。
+
+### 遗留
+- 音频为合成占位资源（既有已知项）；BGM 分离架构上已预留（AudioManager 仅管事件音效），
+  正式 BGM 资源接入不在本次范围。

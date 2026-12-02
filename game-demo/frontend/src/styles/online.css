@@ -349,8 +349,11 @@ body.body-scroll {
   0% { transform: scale(1.7); color: #ffd873; text-shadow: 0 0 12px rgba(255, 216, 115, 0.9); }
   100% { transform: scale(1); }
 }
-.own-hand .mult-pop {
-  display: inline-block;
-  font-weight: 700;
+.multiplier-badge.compact {
+  padding: 1px 8px;
+  font-size: 13px;
   animation: mult-pop 0.5s ease-out;
 }
+/* 爆牌但未比点：明确的暗色压抑牌面（不显示结算金额、不播失败动画） */
+.own-hand.is-bust .card-svg { filter: grayscale(0.5) brightness(0.6) drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
+.own-hand.is-bust { border-color: rgba(90, 20, 24, 0.7); }

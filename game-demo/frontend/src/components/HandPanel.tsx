@@ -2,6 +2,8 @@ import { AnimatePresence, motion } from 'framer-motion'
 import PlayingCard from '../cards/PlayingCard'
 import { registerAnchor } from '../effects/anchors'
 import { tierOf } from '../game/pressure'
+import { PressureVignette } from './pressure/PressureVignette'
+import { MultiplierBadge } from './pressure/MultiplierBadge'
 import { useGameStore } from '../game/store'
 import type { HandDisplay, HandSettlementView } from '../game/types'
 
@@ -79,8 +81,8 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
       onClick={() => selectable && select(hand.id)}
       ref={(el) => registerAnchor(hand.id, el)}
     >
-      {/* 倍率压迫暗角（层级越高越强，只影响本组区域） */}
-      <div className="pressure-vignette" aria-hidden="true" />
+      {/* 倍率压迫暗角（层级越高越强，只影响本组区域；统一视觉组件） */}
+      <PressureVignette />
 
       <header className="hand-header">
         <span className="hand-name">第 {index + 1} 组</span>
@@ -90,12 +92,11 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
       <div className="hand-multiplier-row">
         <motion.div
           key={hand.fxSeq}
-          className={`multiplier-badge mult-tier-${tier}`}
           initial={{ scale: 1.7, opacity: 0 }}
           animate={{ scale: 1, opacity: 1 }}
           transition={{ type: 'spring', stiffness: 300, damping: 14 }}
         >
-          ×{hand.multiplier || '?'}
+          <MultiplierBadge multiplier={hand.multiplier || null} tier={tier} />
         </motion.div>
         {hand.points > 0 && (
           <motion.div

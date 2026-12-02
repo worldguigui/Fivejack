@@ -184,21 +184,26 @@ export default function EffectsCanvas() {
           const intensity = req.intensity ?? 0.6
           switch (req.effect) {
             case 'multiplier': {
-              spawn({
-                x, y: rect ? rect.y + rect.h * 0.45 : y,
-                vx: 0, vy: 0, life: 0.7,
-                tint: 0xc22a2a, blend: 'add', tex: 'ring',
-                scale: 0.25, endScale: 1.6 + intensity * 1.8, alpha: 0.75,
-              })
-              for (let i = 0; i < 6 + intensity * 12; i++) {
+              // 暗影侵蚀：暗色烟尘自手牌四周向内飘聚（非圆环扩散），暗示风险向该组收拢。
+              // 粒子用普通混合（非 add 发光）、低透明度、向外慢速漂移后回落，克制不喧哗。
+              const w = (rect?.w ?? 120) * 0.75
+              const h = (rect?.h ?? 140) * 0.6
+              const count = 8 + Math.round(intensity * 8)
+              for (let i = 0; i < count; i++) {
+                const side = Math.random()
+                const edgeX = x + (side < 0.5 ? -1 : 1) * (w * (0.5 + Math.random() * 0.3))
+                const edgeY = y + (Math.random() - 0.5) * h
                 spawn({
-                  x: x + (Math.random() - 0.5) * (rect?.w ?? 100) * 0.7,
-                  y: y + (Math.random() - 0.5) * (rect?.h ?? 100) * 0.5,
-                  vx: (Math.random() - 0.5) * 30,
-                  vy: -40 - Math.random() * 90,
-                  life: 0.6 + Math.random() * 0.5,
-                  tint: 0xd4352a, blend: 'add', scale: 0.16 + Math.random() * 0.18,
-                  shrink: 0.6, alpha: 0.85, sway: 22,
+                  x: edgeX, y: edgeY,
+                  // 向手牌中心缓慢侵入
+                  vx: (x - edgeX) * (0.6 + Math.random() * 0.5),
+                  vy: (Math.random() - 0.3) * 26,
+                  life: 0.9 + Math.random() * 0.6,
+                  tint: 0x1c0508, blend: 'normal', tex: 'smoke',
+                  scale: 0.9 + Math.random() * 0.7,
+                  endScale: 1.3 + intensity * 0.6,
+                  alpha: 0.4 + intensity * 0.2,
+                  sway: 14,
                 })
               }
               break

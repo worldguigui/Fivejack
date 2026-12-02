@@ -3,7 +3,10 @@ import PlayingCard from '../cards/PlayingCard'
 import EffectsCanvas from '../effects/EffectsCanvas'
 import { registerAnchor } from '../effects/anchors'
 import { AudioManager } from '../audio/AudioManager'
-import { tierOf, tierForKnownCards } from '../game/pressure'
+import { tierOf, tierForKnownCards, ambientLevel, type RiskHand } from '../game/pressure'
+import { AmbientPressure } from '../components/pressure/AmbientPressure'
+import { PressureVignette } from '../components/pressure/PressureVignette'
+import { MultiplierBadge } from '../components/pressure/MultiplierBadge'
 import type { CardView, HandView, PlayerView } from '../game/types'
 import { useOnlineStore } from './store'
 
@@ -115,7 +118,21 @@ export default function OnlineGameScreen() {
     AudioManager.setMuted(next)
   }
 
+  // 全局环境层聚合：整个对局所有玩家（含自己）的未结算手牌；已结算不再影响环境。
+  // 他人的隐藏倍率（5 张未结算）按公开卡数推导层级，不区分爆牌/五小龙（无泄露）。
   if (!room || !game) return null
+  const riskHands: RiskHand[] = []
+  for (const p of game.tablePlayers ?? []) {
+    for (const h of p.hands) {
+      riskHands.push({
+        multiplier: p.id === uid ? h.multiplier : null,
+        settled: h.settled,
+        cardCount: h.cards.length,
+        tier: p.id === uid ? undefined : tierForKnownCards(h.cards.length),
+      })
+    }
+  }
+  const ambient = ambientLevel(riskHands)
   const isHouseViewer = game.player === null
   const humanDealerName = room.seats.find((s) => s.uid === game.humanDealerId)?.nickname ?? null
   const isHumanDealer = game.humanDealerId === uid
@@ -148,6 +165,7 @@ export default function OnlineGameScreen() {
   return (
     <div className="online-shell">
       <EffectsCanvas />
+      <AmbientPressure level={ambient} />
       <div className="game-shell">
       <div className="game-header">
         <span>
@@ -225,10 +243,10 @@ export default function OnlineGameScreen() {
             {ownHands.map((h) => (
               <div
                 key={h.id}
-                className={`own-hand pressure-${tierOf(h.multiplier ?? 0)}${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}`}
+                className={`own-hand pressure-${tierOf(h.multiplier ?? 0)}${h.status === 'BUST' ? ' is-bust' : ''}${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}`}
                 ref={(el) => registerAnchor(h.id, el)}
               >
-                <div className="pressure-vignette" aria-hidden="true" />
+                <PressureVignette />
                 <div className="cards">
                   {h.cards.map((c, i) => (
                     <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
@@ -236,7 +254,7 @@ export default function OnlineGameScreen() {
                 </div>
                 <div className="hand-meta">
                   <span className="points-pill">{h.visiblePoints} 点</span>
-                  <span key={h.multiplier ?? 'x'} className="mult-pop">{h.multiplier === null ? '×?' : `×${h.multiplier}`}</span>
+                  <MultiplierBadge multiplier={h.multiplier} tier={tierOf(h.multiplier ?? 0)} compact />
                   <span>{STATUS_TEXT[h.status] ?? h.status}</span>
                   {h.result && (
                     <span className={`outcome-tag ${outcomeKind(h.result.outcome)}`}>

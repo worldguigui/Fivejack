@@ -30,6 +30,8 @@ export interface OnlineState {
   room: RoomView | null
   game: GameView | null
   queued: QueuedInfo | null
+  /** 当前选中的手牌 ID（玩家选自己的手牌 / 庄家选玩家手牌）；全局环境视觉的唯一数据源。 */
+  selectedHandId: string | null
   notice: { text: string; seq: number } | null
   // ---- 动作 ----
   bootstrap: () => void
@@ -50,6 +52,8 @@ export interface OnlineState {
   stand: (handId: string) => void
   dealerChoose: (choice: 'HIT' | 'STAND') => void
   dealerCompare: (handId: string) => void
+  /** 选中一组手牌（玩家：自己的任意手牌；庄家：桌上任意玩家手牌）。 */
+  selectHand: (handId: string | null) => void
 }
 
 export function hasToken(): boolean {
@@ -76,12 +80,15 @@ let ignoredRoomId: string | null = null
  * 事件 → 音效/特效反馈（§14.3/§14.4）。
  * newEvents 已由服务端按观察者权限过滤（无权信息不下发），可直接驱动；
  * 爆牌/五小龙反馈只下发给拥有者本人，天然满足"爆牌反馈不伪装成结算、不向庄家泄露"。
+ * 人类庄观察者的胜负反馈按**庄家视角**翻转（玩家胜 = 庄家负，§对称支付）。
  */
 function playEventFeedback(events: GameEvent[]): void {
   if (events.length === 0) return
   AudioManager.init()
   AudioManager.setMuted(localStorage.getItem('fd-muted') === '1')
   AudioManager.setVolume(Number(localStorage.getItem('fd-volume') ?? '0.7'))
+  const s = useOnlineStore.getState()
+  const asDealer = !!s.uid && s.game?.humanDealerId === s.uid
   for (const ev of events) {
     switch (ev.type) {
       case 'CardDealt':
@@ -142,8 +149,14 @@ function playEventFeedback(events: GameEvent[]): void {
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: 'dealer', intensity: 0.6 })
         break
-      case 'HandSettled':
-        switch (ev.outcome) {
+      case 'HandSettled': {
+        // 庄家观察者按庄家视角翻转（玩家胜/Jack = 庄家负；平局双方中性）
+        let mine: string = ev.outcome
+        if (asDealer) {
+          if (ev.outcome === 'WIN' || ev.outcome === 'JACK_WIN') mine = 'LOSE'
+          else if (ev.outcome === 'LOSE') mine = 'WIN'
+        }
+        switch (mine) {
           case 'WIN':
             AudioManager.play('win')
             fxBus.emit({ effect: 'win', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
@@ -157,11 +170,12 @@ function playEventFeedback(events: GameEvent[]): void {
             fxBus.emit({ effect: 'push', anchorId: ev.handId, intensity: 0.6 })
             break
           case 'JACK_WIN':
-            // Jack 音效已由 JackFormed 播放，这里补结算光环
+            // 拥有者视角：Jack 音效已由 JackFormed 播放，这里补结算光环
             fxBus.emit({ effect: 'jack', anchorId: ev.handId, intensity: 0.8 })
             break
         }
         break
+      }
       case 'PhaseChanged':
         AudioManager.play('phase')
         break
@@ -184,6 +198,7 @@ function ensureClient(token: string): WsClient {
     ignoredRoomId = null
     useOnlineStore.setState({
       uid: '', nickname: '', balance: 0, room: null, game: null, queued: null, connected: false,
+      selectedHandId: null,
       notice: { text: '该账号已在其他窗口登录', seq: Date.now() },
     })
     go('/')
@@ -203,15 +218,16 @@ function ensureClient(token: string): WsClient {
         }
         if (!room.seats.some((s) => s.uid === useOnlineStore.getState().uid)) {
           // 不在座位上（被宽限踢出/房间解散/匹配房销毁）：清状态回大厅
-          useOnlineStore.setState({ room: null, game: null, queued: null })
+          useOnlineStore.setState({ room: null, game: null, queued: null, selectedHandId: null })
           go('/lobby')
           return
         }
         useOnlineStore.setState({
           room,
           queued: null,
-          // 等待新局时清空旧局快照；SETTLED 保留以便展示结算摘要
+          // 等待新局时清空旧局快照与选中；SETTLED 保留以便展示结算摘要
           game: room.status === 'WAITING' ? null : useOnlineStore.getState().game,
+          selectedHandId: room.status === 'WAITING' ? null : useOnlineStore.getState().selectedHandId,
         })
         go(room.status === 'WAITING' ? '/room' : '/game')
         break
@@ -219,10 +235,19 @@ function ensureClient(token: string): WsClient {
       case 'game.view': {
         const view = env.data as GameView
         const cur = useOnlineStore.getState()
+        // 新局（gameId 变化）重置选中；选中状态始终指向当前对局内的手牌
+        const newRound = cur.game !== null && view.gameId !== cur.game.gameId
+        let balance = view.player?.balance ?? view.dealer?.accountBalance ?? cur.balance
+        // 服务端 BalanceChanged（仅本人可见的事件）同样驱动统一账号余额
+        for (const ev of view.newEvents) {
+          if (ev.type === 'BalanceChanged' && ev.playerId === cur.uid) {
+            balance = ev.newBalance
+          }
+        }
         useOnlineStore.setState({
           game: view,
-          // 玩家观察者可从快照自见余额；庄家观察者的余额统一由 balance.sync 维护
-          balance: view.player?.balance ?? cur.balance,
+          balance,
+          ...(newRound ? { selectedHandId: null } : {}),
         })
         // 服务端确认的事件 → 音效/特效反馈（首次接入的全量快照不回放历史反馈）
         if (cur.game && cur.room && cur.room.roomId !== ignoredRoomId) {
@@ -249,6 +274,15 @@ function ensureClient(token: string): WsClient {
         break
       case 'error': {
         const e = env.data as ErrorData
+        // 负筹码准入拒绝：不进入/不保留任何匹配状态，仅展示拒绝原因
+        // （服务端已随拒绝附送 balance.sync 刷新权威余额）
+        if (e.code === 'CHIPS_INSUFFICIENT_FOR_PVP') {
+          useOnlineStore.setState({
+            queued: null,
+            notice: { text: e.message, seq: Date.now() },
+          })
+          break
+        }
         useOnlineStore.setState({ notice: { text: e.message, seq: Date.now() } })
         break
       }
@@ -276,6 +310,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
   room: null,
   game: null,
   queued: null,
+  selectedHandId: null,
   notice: null,
 
   bootstrap: () => {
@@ -299,7 +334,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
     client?.close()
     client = null
     ignoredRoomId = null
-    set({ uid: '', nickname: '', room: null, game: null, queued: null })
+    set({ uid: '', nickname: '', room: null, game: null, queued: null, selectedHandId: null })
     go('/')
   },
 
@@ -317,7 +352,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
     const cur = get()
     if (cur.room) ignoredRoomId = cur.room.roomId
     client?.send({ type: 'room.leave' })
-    set({ room: null, game: null, queued: null })
+    set({ room: null, game: null, queued: null, selectedHandId: null })
     go('/lobby')
   },
   setHands: (handCount) => client?.send({ type: 'room.setHands', data: { handCount } }),
@@ -333,7 +368,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
     }
     // 重开的是快速匹配，不复用原房间/对局；服务端按现有匹配规则重新分配
     client?.send({ type: 'match.join', data: { role, handCount: hands } })
-    set({ room: null, game: null, queued: { role }, notice: null })
+    set({ room: null, game: null, queued: { role }, selectedHandId: null, notice: null })
     go('/lobby')
   },
   joinMatch: (role, handCount) => {
@@ -349,6 +384,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
   stand: (handId) => client?.send({ type: 'action.stand', data: { handId } }),
   dealerChoose: (choice) => client?.send({ type: 'action.dealer', data: { choice } }),
   dealerCompare: (handId) => client?.send({ type: 'action.compare', data: { handId } }),
+  selectHand: (handId) => set({ selectedHandId: handId }),
 }))
 
 export { ApiError }

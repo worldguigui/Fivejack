@@ -51,7 +51,9 @@ button {
 .table-felt {
   height: 100%;
   position: relative;
-  z-index: 1;
+  /* 内容承载层置于环境层（.ambient-pressure z-40）之上：
+     全局环境只压暗牌桌底面（A 区），牌面与操作按钮（B/C 区）不受环境暗化影响 */
+  z-index: 45;
   display: flex;
   flex-direction: column;
   /* 基础环境材质由 TableBackdrop 提供（旧纸张/石材底色 + 血迹侵蚀 + 宗教装饰），此处保持透明 */
@@ -544,6 +546,9 @@ button {
 
 .hand-panel.is-selectable { cursor: pointer; }
 .hand-panel.is-selectable:hover { border-color: var(--gold-dim); }
+/* 非操作阶段的手牌同样可选中（切换选中即切换全局环境，查看结果反馈） */
+.hand-panel.is-viewable { cursor: pointer; }
+.hand-panel.is-viewable:hover { border-color: var(--gold-faint); }
 
 .hand-panel.is-busted { filter: saturate(0.55) brightness(0.72); }
 .hand-panel.is-special { border-color: var(--gold-dim); }
@@ -660,8 +665,7 @@ button {
 .pressure-4 .card-inner::after { opacity: 0.6; }
 .pressure-5 .card-inner::after { opacity: 0.5; }
 
-.pressure-3 .card-inner { animation: breathe 3.4s ease-in-out infinite; }
-.pressure-4 .card-inner { animation: breathe 2.4s ease-in-out infinite; }
+/* 牌面跳动为五小龙专属（12x tier 5）：五张爆牌（tier 3 = 8x）只保持暗化不跳动 */
 .pressure-5 .card-inner { animation: breathe 1.7s ease-in-out infinite; }
 
 @keyframes breathe {
@@ -698,6 +702,68 @@ button {
   50% { opacity: 0.95; }
 }
 
+/* —— 庄家五小龙：与玩家五小龙相同的特效（§14.2）——
+   跳动节奏一致 + 金色气氛（暗金阴影呼吸/金色双线内框）+ 圣辉法阵 HandOmen；
+   .dealer-zone（联机）/ .dealer-area（单机）共用，容器由 status==='FIVE_DRAGON' 加类 */
+.dealer-zone, .dealer-area { position: relative; }
+.dealer-zone.is-five-dragon .card-inner,
+.dealer-area.is-five-dragon .card-inner {
+  animation: breathe 1.7s ease-in-out infinite;
+}
+.dealer-zone.is-five-dragon::after,
+.dealer-area.is-five-dragon::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  box-shadow: inset 0 0 34px rgba(0, 0, 0, 0.6), inset 0 0 70px rgba(108, 78, 16, 0.42);
+  animation: shadow-breathe 2s ease-in-out infinite;
+}
+.dealer-zone.is-five-dragon::before,
+.dealer-area.is-five-dragon::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 9px;
+  pointer-events: none;
+  z-index: 2;
+  border: 1px solid rgba(255, 176, 46, 0.5);
+  box-shadow: inset 0 0 0 1px rgba(255, 176, 46, 0.22), inset 0 0 16px rgba(255, 200, 90, 0.16);
+}
+/* 庄家区内容保持在圣辉层之上 */
+.dealer-zone > *:not(.hand-omen),
+.dealer-area > *:not(.hand-omen) { position: relative; z-index: 1; }
+
+/* —— Jack（双方可见的公开牌型）：亮银色特效 ——
+   银色内框 + 柔和银辉呼吸；玩家手牌（is-jack）与庄家区共用 */
+.hand-panel.is-jack,
+.own-hand.is-jack,
+.dealer-zone.is-jack,
+.dealer-area.is-jack {
+  border-color: rgba(214, 228, 236, 0.7);
+  box-shadow: 0 0 14px rgba(226, 240, 248, 0.38), inset 0 0 16px rgba(238, 247, 253, 0.26);
+  animation: silver-breathe 4s ease-in-out infinite;
+}
+.hand-panel.is-jack::before,
+.own-hand.is-jack::before,
+.dealer-zone.is-jack::before,
+.dealer-area.is-jack::before {
+  content: '';
+  position: absolute;
+  inset: 5px;
+  border-radius: 9px;
+  pointer-events: none;
+  z-index: 2;
+  border: 1px solid rgba(232, 244, 251, 0.6);
+  box-shadow: inset 0 0 14px rgba(240, 250, 255, 0.22);
+}
+@keyframes silver-breathe {
+  0%, 100% { box-shadow: 0 0 10px rgba(226, 240, 248, 0.28), inset 0 0 12px rgba(238, 247, 253, 0.18); }
+  50% { box-shadow: 0 0 18px rgba(226, 240, 248, 0.5), inset 0 0 20px rgba(238, 247, 253, 0.32); }
+}
+
 /* 五小龙专属纹饰（12x）：克制的金色双线内框，特殊牌型一眼可辨（§4.1） */
 .hand-panel.pressure-5::before,
 .own-hand.pressure-5::before {
@@ -721,6 +787,10 @@ button {
   inset: 0;
   pointer-events: none;
   z-index: 0;
+  /* 手牌特效只属于这组手牌：裁剪在面板框内，禁止血丝/烟雾等
+     负偏移图层蔓延到面板之外（否则会被误读为全局背景变化） */
+  overflow: hidden;
+  border-radius: inherit;
 }
 .hand-omen .ho {
   position: absolute;

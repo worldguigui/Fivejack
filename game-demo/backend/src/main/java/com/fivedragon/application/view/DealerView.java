@@ -18,6 +18,9 @@ public record DealerView(
         long roundDelta,
         int cardCount,
         boolean holeRevealed,
-        String status
+        String status,
+        /** 庄家账号余额（公开；与 room.view 座位余额同一公开口径，无隔离必要）。
+         *  与 balance.sync 同源同值，作为庄家余额的快照冗余通道；系统庄桌为 null。 */
+        Long accountBalance
 ) {
 }

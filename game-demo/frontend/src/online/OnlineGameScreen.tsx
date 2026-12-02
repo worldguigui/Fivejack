@@ -3,7 +3,7 @@ import PlayingCard from '../cards/PlayingCard'
 import EffectsCanvas from '../effects/EffectsCanvas'
 import { registerAnchor } from '../effects/anchors'
 import { AudioManager } from '../audio/AudioManager'
-import { tierOf, tierForKnownCards, ambientLevel, type RiskHand } from '../game/pressure'
+import { tierOf, tierForKnownCards, ambientOfSelected, selectedStateOf, dealerOutcomeOf, type SelectedHandState } from '../game/pressure'
 import { AmbientPressure } from '../components/pressure/AmbientPressure'
 import { PressureVignette } from '../components/pressure/PressureVignette'
 import { MultiplierBadge } from '../components/pressure/MultiplierBadge'
@@ -66,41 +66,71 @@ function handStatusText(h: HandView): string {
   return `${h.visiblePoints} 点 · ${STATUS_TEXT[h.status] ?? h.status}${mult}`
 }
 
-/** 他人手牌的轻量危险提示素材（血红眼睛，§5.6——仅一只、随公开等级渐显）。 */
-const OPP_OMEN_IMG = `${import.meta.env.BASE_URL}assets/血红眼睛-小.webp`
-
-function OppCard({ p, onCompare, canCompare }: { p: PlayerView; onCompare?: (handId: string) => void; canCompare?: boolean }) {
+/**
+ * 他人手牌。特效为**常驻手牌特效**（§视觉状态系统：不依赖选中）：
+ * 未结算手牌按公开张数推导层级（§5.6 不泄露爆牌/五小龙），已结算手牌按公开倍率。
+ * 庄家观察者（dealerView）的结算文案/颜色按**庄家视角**显示——玩家胜即庄家负。
+ */
+function OppCard({
+  p, onCompare, canCompare, selectedId, onSelect, dealerView,
+}: {
+  p: PlayerView
+  onCompare?: (handId: string) => void
+  canCompare?: boolean
+  selectedId: string | null
+  onSelect?: (handId: string) => void
+  dealerView?: boolean
+}) {
   return (
     <div className="opp-card">
       <div className="opp-name">{p.name}</div>
       <div className="opp-hands">
-        {p.hands.map((h: HandView) => (
-          <div
-            key={h.id}
-            className={`opp-hand opp-pressure-${tierForKnownCards(h.cards.length)}${h.result ? ' opp-settled' : ''}`}
-            ref={(el) => registerAnchor(h.id, el)}
-          >
-            {/* 他人手牌：仅公开张数推导的轻量危险提示（§5.6——不与高倍率手牌共用局部特效） */}
+        {p.hands.map((h: HandView) => {
+          // 常驻手牌特效层级：未结算用公开张数推导（不泄露隐藏信息），已结算倍率公开
+          const tier = h.settled ? tierOf(h.multiplier ?? 0) : tierForKnownCards(h.cards.length)
+          // 庄家视角翻转结算文案（玩家胜 = 庄家负，盈亏对称相反）
+          const myOutcome = dealerView ? dealerOutcomeOf(h.result?.outcome ?? null) : h.result?.outcome ?? null
+          const myDelta = dealerView && h.result ? -h.result.playerDelta : h.result?.playerDelta ?? 0
+          // 结算后的常驻特效处理（观察者视角）：庄家输掉的手牌保留深色压迫（§14.2），
+          // 庄家获胜/平局以及非对手方观察者 → 特效恢复平静（危险已解除，结果由标签表达）
+          const settledCls = !h.result
+            ? ''
+            : dealerView && myOutcome === 'LOSE' ? '' : 'settled-calm'
+          return (
             <div
-              className={`opp-omen opp-omen-${tierForKnownCards(h.cards.length)}`}
-              style={{ backgroundImage: `url("${OPP_OMEN_IMG}")` }}
-              aria-hidden="true"
-            />
-            <Cards cards={h.cards} w={30} />
-            <span className="pts">{handStatusText(h)}</span>
-            {canCompare && !h.settled && h.status !== 'PLAYING' && onCompare && (
-              <button className="btn-ghost" style={{ marginLeft: 6, fontSize: 12 }} onClick={() => onCompare(h.id)}>
-                比点
-              </button>
-            )}
-            {h.result && (
-              <span className={`outcome-tag ${outcomeKind(h.result.outcome)}`} style={{ marginLeft: 6 }}>
-                {OUTCOME_TEXT[h.result.outcome] ?? h.result.outcome} {h.result.playerDelta > 0 ? '+' : ''}
-                {h.result.playerDelta}
-              </span>
-            )}
-          </div>
-        ))}
+              key={h.id}
+              className={[
+                'opp-hand',
+                `opp-pressure-${tier}`,
+                h.result ? 'opp-settled' : '',
+                settledCls,
+                onSelect ? 'opp-selectable' : '',
+                selectedId === h.id ? 'is-selected' : '',
+              ].filter(Boolean).join(' ')}
+              onClick={onSelect ? () => onSelect(h.id) : undefined}
+              ref={(el) => registerAnchor(h.id, el)}
+            >
+              {/* 常驻手牌特效（不选中也显示）：血丝/眼睛/荆棘/金色仪式随该组层级渐显 */}
+              <HandOmen tier={tier} />
+              <Cards cards={h.cards} w={30} />
+              <span className="pts">{handStatusText(h)}</span>
+              {canCompare && !h.settled && h.status !== 'PLAYING' && onCompare && (
+                <button
+                  className="btn-ghost"
+                  style={{ marginLeft: 6, fontSize: 12 }}
+                  onClick={(e) => { e.stopPropagation(); onSelect?.(h.id); onCompare(h.id) }}
+                >
+                  比点
+                </button>
+              )}
+              {h.result && (
+                <span className={`outcome-tag ${outcomeKind(myOutcome ?? '')}`} style={{ marginLeft: 6 }}>
+                  {OUTCOME_TEXT[myOutcome ?? ''] ?? myOutcome} {myDelta > 0 ? '+' : ''}{myDelta}
+                </span>
+              )}
+            </div>
+          )
+        })}
       </div>
     </div>
   )
@@ -114,6 +144,8 @@ export default function OnlineGameScreen() {
   const nickname = useOnlineStore((s) => s.nickname)
   const balance = useOnlineStore((s) => s.balance)
   const connected = useOnlineStore((s) => s.connected)
+  const selectedHandId = useOnlineStore((s) => s.selectedHandId)
+  const selectHand = useOnlineStore((s) => s.selectHand)
   const hit = useOnlineStore((s) => s.hit)
   const stand = useOnlineStore((s) => s.stand)
   const dealerChoose = useOnlineStore((s) => s.dealerChoose)
@@ -130,29 +162,51 @@ export default function OnlineGameScreen() {
     AudioManager.setMuted(next)
   }
 
-  // 全局环境层聚合：整个对局所有玩家（含自己）的未结算手牌；已结算不再影响环境。
-  // 他人的隐藏倍率（5 张未结算）按公开卡数推导层级，不区分爆牌/五小龙（无泄露）。
+  const isHouseViewer = game?.player === null
+  const ownHands = game?.player?.hands ?? []
+  const phase = game?.phase
+
+  // 玩家视角：选中为空或指向已不存在的手牌（新局重置）时，默认选中第一组可操作手牌；
+  // 用户显式选中的其他手牌（含已结算）不会被抢占——展示其当前状态/结果反馈。
+  useEffect(() => {
+    if (!game || isHouseViewer || game.phase !== 'OPERATION') return
+    const hands = game.player?.hands ?? []
+    const active = hands.filter((h) => h.status === 'PLAYING')
+    if (active.length === 0) return
+    if (selectedHandId && hands.some((h) => h.id === selectedHandId)) return
+    selectHand(active[0].id)
+  }, [game?.gameId, phase, selectedHandId, selectHand, isHouseViewer, game])
+
   if (!room || !game) return null
-  const riskHands: RiskHand[] = []
-  for (const p of game.tablePlayers ?? []) {
-    for (const h of p.hands) {
-      riskHands.push({
-        multiplier: p.id === uid ? h.multiplier : null,
-        settled: h.settled,
-        cardCount: h.cards.length,
-        tier: p.id === uid ? undefined : tierForKnownCards(h.cards.length),
-      })
-    }
-  }
-  const ambient = ambientLevel(riskHands)
-  const isHouseViewer = game.player === null
+
   const humanDealerName = room.seats.find((s) => s.uid === game.humanDealerId)?.nickname ?? null
   const isHumanDealer = game.humanDealerId === uid
   const opponents = (game.tablePlayers ?? []).filter((p) => p.id !== uid)
-  const ownHands = game.player?.hands ?? []
   const myActiveHands = ownHands.filter((h) => h.status === 'PLAYING')
-  const phase = game.phase
   const candidates = isHumanDealer ? (game.compareCandidates ?? []) : []
+
+  // ---- 选中手牌视觉状态（§视觉状态系统：全局环境唯一数据源） ----
+  // 玩家选自己的手牌；人类庄选桌上任意玩家手牌。状态字段全部来自服务端快照；
+  // 庄家选中他人手牌时结果按庄家视角翻转（玩家胜 = 庄家负 → 环境保留深色压迫）。
+  let selected: SelectedHandState = selectedStateOf(undefined)
+  if (selectedHandId) {
+    const own = ownHands.find((h) => h.id === selectedHandId)
+    if (own) {
+      selected = selectedStateOf({ ...own, cardCount: own.cards.length })
+    } else {
+      for (const p of opponents) {
+        const h = p.hands.find((x) => x.id === selectedHandId)
+        if (h) {
+          const st = selectedStateOf({ ...h, cardCount: h.cards.length })
+          selected = isHumanDealer && st.settled
+            ? { ...st, outcome: dealerOutcomeOf(st.outcome) }
+            : st
+          break
+        }
+      }
+    }
+  }
+  const ambient = ambientOfSelected(selected)
 
   const prompt = isHouseViewer
     ? phase === 'DEALER_TURN'
@@ -199,13 +253,27 @@ export default function OnlineGameScreen() {
             {muted ? '♪ 静音' : '♪ 声音'}
           </button>
           {!isHouseViewer && <span className="chip">{nickname} 筹码 {game.player?.balance ?? balance}</span>}
-          {isHumanDealer && <span className="chip">庄家本局 {game.dealer.roundDelta > 0 ? '+' : ''}{game.dealer.roundDelta}</span>}
+          {/* 庄家视角：账号余额快照（服务端 game.view 权威值）+ 本局净变化 */}
+          {isHouseViewer && (
+            <>
+              <span className="chip">筹码 {game.dealer.accountBalance ?? balance}</span>
+              <span className="chip">庄家本局 {game.dealer.roundDelta > 0 ? '+' : ''}{game.dealer.roundDelta}</span>
+            </>
+          )}
           <button className="btn-danger" onClick={leaveRoom}>退出房间</button>
         </span>
       </div>
 
-      {/* 庄家区 */}
-      <div className="dealer-zone" ref={(el) => registerAnchor('dealer', el)}>
+      {/* 庄家区：五小龙（与玩家相同的特效包）/ Jack（亮银色，公开牌型） */}
+      <div
+        className={[
+          'dealer-zone',
+          game.dealer.status === 'FIVE_DRAGON' ? 'is-five-dragon' : '',
+          game.dealer.status === 'JACK' ? 'is-jack' : '',
+        ].filter(Boolean).join(' ')}
+        ref={(el) => registerAnchor('dealer', el)}
+      >
+        {game.dealer.status === 'FIVE_DRAGON' && <HandOmen tier={5} />}
         <div className="dealer-cards">
           {game.dealer.cards.map((c, i) => (
             <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
@@ -235,11 +303,21 @@ export default function OnlineGameScreen() {
         )}
       </div>
 
-      {/* 对手一览（庄家视角下为全部玩家）；人类庄可对已结束操作的手牌提前比点 */}
+      {/* 对手一览（庄家视角下为全部玩家）；人类庄可对已结束操作的手牌提前比点。
+          人类庄点击玩家手牌即选中它——全局环境跟随所选玩家手牌的倍率/结果（§视觉状态系统）；
+          庄家观察者的结算文案按庄家视角显示 */}
       {opponents.length > 0 && (
         <div className="opps">
           {opponents.map((p) => (
-            <OppCard key={p.id} p={p} canCompare={candidates.length > 0} onCompare={dealerCompare} />
+            <OppCard
+              key={p.id}
+              p={p}
+              canCompare={candidates.length > 0}
+              onCompare={dealerCompare}
+              selectedId={isHumanDealer ? selectedHandId : null}
+              onSelect={isHumanDealer ? selectHand : undefined}
+              dealerView={isHumanDealer}
+            />
           ))}
         </div>
       )}
@@ -257,7 +335,17 @@ export default function OnlineGameScreen() {
             {ownHands.map((h) => (
               <div
                 key={h.id}
-                className={`own-hand pressure-${tierOf(h.multiplier ?? 0)}${h.status === 'BUST' || h.busted ? ' is-bust' : ''}${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}${h.result ? ` is-settled-${h.result.outcome.toLowerCase()}` : ''}`}
+                className={[
+                  'own-hand',
+                  `pressure-${tierOf(h.multiplier ?? 0)}`,
+                  h.status === 'BUST' || h.busted ? 'is-bust' : '',
+                  h.status === 'JACK' ? 'is-jack' : '',
+                  h.status === 'PLAYING' && phase === 'OPERATION' ? 'active' : '',
+                  h.result ? `is-settled-${h.result.outcome.toLowerCase()}` : '',
+                  'own-selectable',
+                  selectedHandId === h.id ? 'is-selected' : '',
+                ].filter(Boolean).join(' ')}
+                onClick={() => selectHand(h.id)}
                 ref={(el) => registerAnchor(h.id, el)}
               >
                 <PressureVignette />
@@ -282,8 +370,11 @@ export default function OnlineGameScreen() {
                 </div>
                 {h.status === 'PLAYING' && phase === 'OPERATION' && (
                   <div className="hand-actions">
-                    <button className="btn-gold" disabled={!!h.busted} onClick={() => hit(h.id)}>抽牌 HIT</button>
-                    <button className="btn-ghost" onClick={() => stand(h.id)}>停牌 STAND</button>
+                    {/* 操作即选中：全局环境跟随正在操作的那组手牌 */}
+                    <button className="btn-gold" disabled={!!h.busted}
+                      onClick={(e) => { e.stopPropagation(); selectHand(h.id); hit(h.id) }}>抽牌 HIT</button>
+                    <button className="btn-ghost"
+                      onClick={(e) => { e.stopPropagation(); selectHand(h.id); stand(h.id) }}>停牌 STAND</button>
                   </div>
                 )}
               </div>

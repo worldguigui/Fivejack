@@ -399,6 +399,9 @@ export const useGameStore = create<StoreState>((set, get) => {
         break
 
       case 'DealerBlackjack':
+        updateDealer((d) => {
+          d.status = 'JACK'
+        })
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: 'dealer', intensity: 0.6 })
         get().pushTicker(`庄家 Jack（${ev.total} 点）！按 21 点正常比点`, 'info')
@@ -480,10 +483,12 @@ export const useGameStore = create<StoreState>((set, get) => {
       if (view && display && !displayEquals(display, displayFromView(view))) {
         set({ display: displayFromView(view) })
       }
-      // 默认选中第一组可操作手牌
+      // 默认选中：仅当选中为空或指向已不存在的手牌（新局）时补选第一组可操作手牌。
+      // 用户显式选中的停牌/爆牌/已结算手牌不会被抢占——环境视觉与结果反馈跟随其选中。
       const sel = get().selectedId
-      const activeHands = get().display?.hands.filter((h) => h.status === 'PLAYING') ?? []
-      if (!sel || !activeHands.some((h) => h.id === sel)) {
+      const hands = get().display?.hands ?? []
+      if (!sel || !hands.some((h) => h.id === sel)) {
+        const activeHands = hands.filter((h) => h.status === 'PLAYING')
         set({ selectedId: activeHands[0]?.id ?? null })
       }
     } finally {

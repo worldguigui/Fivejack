@@ -2,6 +2,7 @@ package com.fivedragon.online;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -44,7 +45,7 @@ class MatchmakingServiceTest {
                 new org.springframework.transaction.support.TransactionTemplate(
                         new org.springframework.jdbc.datasource.DataSourceTransactionManager(dataSource)));
         service = new MatchmakingService(roomService, new SessionRegistry(),
-                new ObjectMapper(), clock::get);
+                new ObjectMapper(), userDao, clock::get);
         long now = System.currentTimeMillis();
         // 玩家余额 ≤ 500（系统庄桌资格）；庄家身份不受限
         for (int i = 1; i <= 5; i++) {
@@ -173,11 +174,118 @@ class MatchmakingServiceTest {
     }
 
     @Test
+    void userInRoomCannotJoinMatch() {
+        // 一人一座：仍在房间的账号不得进入匹配队列（避免双重身份），先退出再匹配。
+        RoomView room = roomService.createRoom(user(1), false, 2);
+        assertEquals("WAITING", room.status());
+        assertThrows(GameRuleException.class,
+                () -> service.join(user(1), TableConfig.SeatRole.PLAYER, 2));
+        assertFalse(service.isQueued("u1"));
+        // 退出房间后可以匹配
+        roomService.leave(user(1));
+        joinPlayer(1);
+        assertTrue(service.isQueued("u1"));
+        service.cancel("u1");
+    }
+
+    @Test
     void negativeBalanceCannotJoinMatch() {
-        // §16.3：负余额不能快速匹配（任意身份）
+        // §16.3：负余额不能快速匹配（任意身份），错误码 CHIPS_INSUFFICIENT_FOR_PVP
+        GameRuleException p = assertThrows(GameRuleException.class,
+                () -> service.join(user(9), TableConfig.SeatRole.PLAYER, 2));
+        assertEquals(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP, p.code());
+        GameRuleException d = assertThrows(GameRuleException.class,
+                () -> service.join(user(9), TableConfig.SeatRole.DEALER, 0));
+        assertEquals(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP, d.code());
+        assertFalse(service.isQueued("u9"));
+    }
+
+    @Test
+    void negativeBalanceMatrixRejectedAtAnyAmount() {
+        // §16.3 准入矩阵：-3600 / -1 拒绝；0 允许（任意身份）
+        userDao.updateBalance("u9", -3600);
         assertThrows(GameRuleException.class, () -> service.join(user(9), TableConfig.SeatRole.PLAYER, 2));
         assertThrows(GameRuleException.class, () -> service.join(user(9), TableConfig.SeatRole.DEALER, 0));
-        assertFalse(service.isQueued("u9"));
+        userDao.updateBalance("u9", -1);
+        assertThrows(GameRuleException.class, () -> service.join(user(9), TableConfig.SeatRole.PLAYER, 2));
+        assertFalse(service.isQueued("u9"), "拒绝时不得创建任何排队记录");
+        userDao.updateBalance("u9", 0);
+        service.join(user(9), TableConfig.SeatRole.PLAYER, 2);
+        assertTrue(service.isQueued("u9"), "余额为 0 必须放行");
+        service.cancel("u9");
+        userDao.updateBalance("u9", 400);
+        service.join(user(9), TableConfig.SeatRole.DEALER, 0);
+        assertTrue(service.isQueued("u9"), "正余额庄家身份放行");
+    }
+
+    @Test
+    void staleWsSnapshotDoesNotPassGate() {
+        // 生产缺陷复现：WS 会话持有连接时刻的 UserRecord 快照；连接后余额转负，
+        // 凭旧快照发起匹配必须被拒（门禁必须读 DB 权威值）。
+        UserRecord staleSnapshot = user(1); // 连接时余额 400（正数）
+        userDao.updateBalance("u1", -3600);
+        GameRuleException e = assertThrows(GameRuleException.class,
+                () -> service.join(staleSnapshot, TableConfig.SeatRole.PLAYER, 2));
+        assertEquals(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP, e.code());
+        assertFalse(service.isQueued("u1"));
+        // 庄家身份同样拒绝
+        assertThrows(GameRuleException.class,
+                () -> service.join(staleSnapshot, TableConfig.SeatRole.DEALER, 0));
+    }
+
+    @Test
+    void queuedUserPrunedWhenBalanceTurnsNegativeBeforeFormation() {
+        // 排队期间余额转负：组桌前复查把该候选移出，桌上有任何非法者都不开局
+        joinPlayer(1);
+        joinPlayer(2);
+        joinPlayer(3);
+        userDao.updateBalance("u2", -500); // 排队期间转负
+        clock.addAndGet(3_100);
+        service.sweep(); // 阈值触发 → 先剪枝再组桌：只有 u1/u3 开局
+
+        assertNull(roomService.roomOf("u2"), "转负账号不得进入任何对局");
+        assertFalse(service.isQueued("u2"), "转负账号应被移出队列");
+        Room room = roomService.roomOf("u1");
+        assertNotNull(room);
+        assertEquals(2, room.seats().size(), "对局只含合法候选");
+        assertNull(room.seatOf("u2"));
+    }
+
+    @Test
+    void negativeDealerAtFormationIsPrunedInsteadOfReplaced() {
+        // §16.3/§6：人类庄入队后、组桌前余额转负 → 组桌时被剪枝——
+        // 绝不"移除庄座位后由系统庄接管开局"（剩余合法候选按原有规则继续等待，
+        // 不足开局人数时不开局）。
+        joinPlayer(1); // 仅 1 名玩家
+        service.join(user(5), TableConfig.SeatRole.DEALER, 0); // 入队时余额 400（合法）
+        userDao.updateBalance("u5", -100);                     // 排队期间转负
+        clock.addAndGet(3_100);
+        service.sweep(); // 阈值触发组桌：先剪枝，庄家非法；剩余 1 名玩家不足开局
+
+        assertNull(roomService.roomOf("u5"), "转负庄家不得进入任何对局");
+        assertNull(roomService.roomOf("u1"), "未形成任何替换性的对局");
+        assertFalse(service.isQueued("u5"), "非法庄家已移出队列");
+        assertTrue(service.isQueued("u1"), "合法玩家按原规则继续等待/匹配");
+    }
+
+    @Test
+    void prunedNegativePlayerNeverEntersSystemDealerTable() {
+        // 排队期间转负的玩家，组桌时被剪枝：任何座位上都不得出现负筹码账号。
+        joinPlayer(1);
+        joinPlayer(2);
+        joinPlayer(3);
+        userDao.updateBalance("u3", -1); // 排队期间转负
+        clock.addAndGet(3_100);
+        service.sweep(); // 阈值触发：u1/u2 开局，u3 剪枝
+
+        assertNull(roomService.roomOf("u3"));
+        assertFalse(service.isQueued("u3"));
+        Room room = roomService.roomOf("u1");
+        assertNotNull(room);
+        for (var seat : room.seats()) {
+            assertNotEquals("u3", seat.uid(), "负筹码用户不得出现在任何座位上");
+        }
+        assertEquals(2, room.seats().size());
     }
 
     @Test

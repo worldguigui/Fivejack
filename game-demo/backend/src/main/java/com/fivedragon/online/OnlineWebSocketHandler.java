@@ -57,6 +57,7 @@ public class OnlineWebSocketHandler extends TextWebSocketHandler {
         }
         registry.register(user.uid(), session);
         session.getAttributes().put("user", user);
+        session.getAttributes().put("token", token);
         send(session, "welcome", Map.of("uid", user.uid(), "nickname", user.nickname(),
                 "balance", user.balance()));
         roomService.onConnected(user); // 在房间内则恢复在线并补发快照（断线重连入口）
@@ -97,13 +98,27 @@ public class OnlineWebSocketHandler extends TextWebSocketHandler {
         try {
             dispatch(user, session, type, data);
         } catch (GameRuleException | IllegalArgumentException e) {
-            send(session, "error", Map.of("code",
-                    e instanceof GameRuleException re ? re.code() : "INVALID_ACTION",
+            String code = e instanceof GameRuleException re ? re.code() : "INVALID_ACTION";
+            send(session, "error", Map.of("code", code,
                     "message", String.valueOf(e.getMessage())));
+            // 负筹码准入拒绝：随错误附送 DB 权威余额，客户端即时刷新筹码显示
+            // （页面打开后余额可能已变化，前端展示值不可信）。
+            if (GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP.equals(code)) {
+                UserRecord fresh = guestAuthService.auth(tokenOf(session));
+                if (fresh != null) {
+                    send(session, "balance.sync", Map.of("balance", fresh.balance()));
+                }
+            }
         } catch (Exception e) {
             log.error("处理消息异常 uid={} type={}", user.uid(), type, e);
             send(session, "error", Map.of("code", "INVALID_ACTION", "message", "服务器处理失败"));
         }
+    }
+
+    /** 连接建立时记录的登录 token（余额重读用）。 */
+    private String tokenOf(WebSocketSession session) {
+        Object token = session.getAttributes().get("token");
+        return token instanceof String s ? s : null;
     }
 
     private void dispatch(UserRecord user, WebSocketSession session, String type, JsonNode data) {

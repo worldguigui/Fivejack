@@ -64,8 +64,9 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
 
   const tier = tierOf(hand.multiplier)
   const selected = selectedId === hand.id
-  // 爆牌但未停牌的手牌仍可选择（只能 STAND）；抽满五张的爆牌为 BUST 终态，不可再操作
-  const selectable = hand.status === 'PLAYING' && phase === 'OPERATION'
+  // 所有手牌都可选中（§视觉状态系统：切换选中即切换全局环境；
+  // 选中已结算手牌展示其最终结果反馈）。操作可行性仍由 ActionBar 按状态另行判断。
+  const operable = hand.status === 'PLAYING' && phase === 'OPERATION'
   const stamp = hand.result ? resultStamp(hand.result) : null
   const ribbonStatus = hand.status !== 'PLAYING' || hand.busted
     ? (hand.status === 'PLAYING' ? 'BUST' : hand.status)
@@ -80,12 +81,13 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
         selected ? 'is-selected' : '',
         hand.status === 'BUST' || hand.busted ? 'is-busted' : '',
         hand.status === 'FIVE_DRAGON' || hand.status === 'JACK' ? 'is-special' : '',
-        selectable ? 'is-selectable' : '',
+        hand.status === 'JACK' ? 'is-jack' : '',
+        operable ? 'is-selectable' : 'is-viewable',
         hand.result ? `is-settled-${hand.result.outcome.toLowerCase()}` : '',
       ]
         .filter(Boolean)
         .join(' ')}
-      onClick={() => selectable && select(hand.id)}
+      onClick={() => select(hand.id)}
       ref={(el) => registerAnchor(hand.id, el)}
     >
       {/* 倍率压迫暗角（层级越高越强，只影响本组区域；统一视觉组件） */}

@@ -90,11 +90,19 @@ public class RoomService {
     // PVP 参与资格（GAME_DESIGN.md §16.3：结算时不校验，参与新对局时校验）
     // ------------------------------------------------------------------
 
-    /** 余额 &lt; 0 禁止参与任何身份的新 PVP；= 0 放行。 */
+    /**
+     * 以 DB 最新余额重新读取账号：WS 会话持有的是连接时刻的 UserRecord 快照，
+     * 任何 PVP 准入判断都不允许信任它（否则连接后转负的账号仍能凭旧正余额通过门禁）。
+     */
+    private UserRecord freshUser(UserRecord user) {
+        return userDao.findByUid(user.uid()).orElse(user);
+    }
+
+    /** 余额 &lt; 0 禁止参与任何身份的新 PVP；= 0 放行。错误码 CHIPS_INSUFFICIENT_FOR_PVP。 */
     private static void requirePvpEligible(UserRecord user) {
         if (user.balance() < 0) {
-            throw new GameRuleException(GameRuleException.INVALID_ACTION,
-                    "余额为负（当前 " + user.balance() + "），不能参与 PVP，请先恢复余额");
+            throw new GameRuleException(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP,
+                    "余额为负（当前 " + user.balance() + "），不能参与 PVP，请先通过单人模式恢复余额");
         }
     }
 
@@ -115,9 +123,10 @@ public class RoomService {
     // 房间生命周期（由 WS 消息触发，均以房间锁保护）
     // ------------------------------------------------------------------
 
-    /** 创建房间：创建者自动入座为玩家并成为房主。 */
+    /** 创建房间：创建者自动入座为玩家并成为房主。准入以 DB 最新余额为准。 */
     public RoomView createRoom(UserRecord user, boolean allowHumanDealer, int handCount) {
-        requirePvpEligible(user);
+        UserRecord fresh = freshUser(user);
+        requirePvpEligible(fresh);
         if (membership.containsKey(user.uid())) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "已在其他房间中，请先退出");
         }
@@ -125,8 +134,8 @@ public class RoomService {
         synchronized (roomCreateLock) {
             Room room = new Room(generateRoomId(), user.uid(), allowHumanDealer,
                     System.currentTimeMillis());
-            room.seats().add(new Seat(user.uid(), user.nickname(),
-                    TableConfig.SeatRole.PLAYER, hands, user.balance()));
+            room.seats().add(new Seat(fresh.uid(), fresh.nickname(),
+                    TableConfig.SeatRole.PLAYER, hands, fresh.balance()));
             rooms.put(room.roomId(), room);
             membership.put(user.uid(), room.roomId());
             broadcastRoom(room);
@@ -137,10 +146,11 @@ public class RoomService {
     /** 房号生成互斥锁（避免并发撞号）。 */
     private final Object roomCreateLock = new Object();
 
-    /** 凭房号加入房间（对局进行中不可加入；庄家位需开启且空缺）。 */
+    /** 凭房号加入房间（对局进行中不可加入；庄家位需开启且空缺）。准入以 DB 最新余额为准。 */
     public RoomView joinRoom(UserRecord user, String roomId, TableConfig.SeatRole role,
                              int handCount) {
-        requirePvpEligible(user);
+        UserRecord fresh = freshUser(user);
+        requirePvpEligible(fresh);
         if (membership.containsKey(user.uid())) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "已在其他房间中，请先退出");
         }
@@ -170,10 +180,10 @@ public class RoomService {
                 // 仅无庄家位的房间（必然由系统庄主持）在入座时校验 500 上限；
                 // 开启庄家位的房间尚待人类庄入座，开局门禁（startRoundInternal）兜底。
                 if (!room.isAllowHumanDealer()) {
-                    requireSystemDealerEligible(user);
+                    requireSystemDealerEligible(fresh);
                 }
             }
-            room.seats().add(new Seat(user.uid(), user.nickname(), role, hands, user.balance()));
+            room.seats().add(new Seat(fresh.uid(), fresh.nickname(), role, hands, fresh.balance()));
             membership.put(user.uid(), room.roomId());
             broadcastRoom(room);
             return roomView(room);
@@ -184,6 +194,10 @@ public class RoomService {
     public void leave(UserRecord user) {
         Room room = locateRoom(user.uid());
         if (room == null) {
+            // 房间可能已被生命周期清扫销毁（匹配房保留窗口后）：同样补推一次最新余额，
+            // 保证"退出即见最新筹码"，不依赖页面刷新。
+            syncBalance(user.uid(), userDao.findByUid(user.uid())
+                    .map(UserRecord::balance).orElse(0L));
             return;
         }
         synchronized (room) {
@@ -195,6 +209,9 @@ public class RoomService {
                 seat.setOnline(false);
                 onSeatOffline(room, seat);
                 broadcastRoom(room);
+                // 局内退出同样立即同步最新账号余额（此后结算变化仍会逐笔推送）
+                syncBalance(user.uid(), userDao.findByUid(user.uid())
+                        .map(UserRecord::balance).orElse(0L));
                 return;
             }
             removeSeat(room, seat);
@@ -705,6 +722,11 @@ public class RoomService {
         return roomId == null ? null : rooms.get(roomId);
     }
 
+    /** 该账号当前是否仍在某个房间的座位/成员索引上（匹配准入的互斥校验用）。 */
+    public boolean isInRoom(String uid) {
+        return membership.containsKey(uid);
+    }
+
     /** 包内可见：测试取房间内部状态用。 */
     Room roomOf(String uid) {
         return locateRoom(uid);
@@ -742,7 +764,8 @@ public class RoomService {
             if (since >= size) {
                 continue;
             }
-            GameView view = viewFactory.toView(game, seat.uid(), since, System.currentTimeMillis());
+            GameView view = viewFactory.toView(game, seat.uid(), since,
+                    System.currentTimeMillis(), dealerAccountBalance(room, game));
             registry.send(seat.uid(), envelope("game.view", view));
         }
     }
@@ -751,8 +774,25 @@ public class RoomService {
     private void sendFullGameView(Room room, String uid) {
         Game game = room.engine().game();
         room.cursors().put(uid, (long) game.events().size());
-        GameView view = viewFactory.toView(game, uid, 0, System.currentTimeMillis());
+        GameView view = viewFactory.toView(game, uid, 0,
+                System.currentTimeMillis(), dealerAccountBalance(room, game));
         registry.send(uid, envelope("game.view", view));
+    }
+
+    /**
+     * 庄家账号余额快照（balancesBefore + 本局庄家净变化，与 balance.sync 同源同值）。
+     * 公开字段（与 room.view 座位余额同一口径）；无人类庄时为 null。
+     */
+    private Long dealerAccountBalance(Room room, Game game) {
+        if (game.humanDealerId() == null) {
+            return null;
+        }
+        Seat dealerSeat = room.dealerSeat();
+        if (dealerSeat == null) {
+            return null;
+        }
+        long before = room.balancesBefore().getOrDefault(dealerSeat.uid(), dealerSeat.balance());
+        return before + game.dealerDelta();
     }
 
     private void broadcastRoom(Room room) {

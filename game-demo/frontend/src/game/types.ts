@@ -59,6 +59,8 @@ export interface DealerView {
   cardCount: number
   holeRevealed: boolean
   status: string | null
+  /** 庄家账号余额（公开，与 room.view 座位余额同口径；系统庄桌为 null）。 */
+  accountBalance: number | null
 }
 
 export interface CountdownView {

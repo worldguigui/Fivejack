@@ -37,49 +37,117 @@ export function settleIntensity(playerMultiplier: number): number {
 }
 
 // ---------------------------------------------------------------------------
-// 全局环境层聚合（三层视觉结构 · 第一层，§三层视觉结构）
+// 选中手牌视觉状态（三层视觉结构 · 第一层的唯一数据源）
 // ---------------------------------------------------------------------------
 
-/** 参与全局风险聚合的最小手牌状态（单机与联机各自适配成此形状）。 */
-export interface RiskHand {
-  /** 该组当前倍率；他人隐藏倍率为 null 时由调用方换算成公开卡数层级传入 tier */
+/** 构成选中手牌视觉状态的最小字段（单机 HandDisplay 与联机 HandView 均具备）。 */
+export interface HandVisualSource {
+  id: string
+  /** 倍率；他人未结算的 5 张手牌为 null（改用公开张数推导层级） */
   multiplier: number | null
-  /** 是否已结算：已结算手牌不参与风险累积 */
+  /** 服务端脱敏后的操作状态 */
+  status: string
+  /** 内部爆牌标记（仅本人/已结算可见） */
+  busted: boolean | null
   settled: boolean
-  /** 公开可见张数（他人倍率隐藏时用于推导公开层级） */
-  cardCount: number
-  /** 预推导的层级；缺省时由 multiplier / cardCount 推导 */
-  tier?: number
-}
-
-/** 单组手牌的风险层级（不含 12x 金色专属档——五小龙有独立视觉语言）。 */
-function riskTierOf(hand: RiskHand): number {
-  if (hand.tier !== undefined) return hand.tier
-  if (hand.multiplier === null) return tierForKnownCards(hand.cardCount)
-  return tierOf(hand.multiplier)
+  result: { outcome: string } | null
+  /** 公开可见张数（他人倍率隐藏时推导层级用；单机为全部张数） */
+  cardCount?: number
 }
 
 /**
- * 全局环境聚合（离散等级 0..4，驱动 AmbientPressure 组件）：
- *
- * - 只统计**未结算**的手牌——已结算的手牌不再是风险来源
- *   （例：一组 8x 已结算 + 一组 1x 进行中 → 全局环境不被 8x 影响）；
- * - 基准取未结算手牌中的最高风险层级（不是全体手牌的 max）；
- * - 在基准之上，若另有未结算的高险组（tier≥2），环境再压暗一档（封顶 4）——
- *   体现多组同时处于险境的累积感，但不做倍率相加这类不可控聚合；
- * - 全部结算 → 0（环境恢复）。
+ * 选中手牌的完整视觉状态（§视觉状态系统）：
+ * ① 选中手牌 ID ② 倍率等级 ③ 牌型状态 ④ 是否已结算 ⑤ 最终结算结果 。
+ * 全部字段取自服务端快照/事件，禁止由 CSS 类名或动画进度反推游戏状态。
+ * 当前环境视觉（第 ⑥ 项）由 {@link ambientOfSelected} 从该状态推导。
  */
-export function ambientLevel(hands: RiskHand[]): number {
-  let base = 0
-  let riskyGroups = 0
-  for (const hand of hands) {
-    if (hand.settled) continue
-    const tier = riskTierOf(hand)
-    if (tier > base) base = tier
-    if (tier >= 2) riskyGroups++
+export interface SelectedHandState {
+  handId: string | null
+  /** 倍率层级 tierOf(multiplier)，0..5；他人隐藏倍率时为公开张数层级 */
+  tier: number
+  /** 牌型状态：五小龙（12x 专属金色视觉语言，非普通 12x 红系压迫） */
+  fiveDragon: boolean
+  /** 牌型状态：Jack（发牌阶段即时结算的成功态） */
+  jack: boolean
+  /** 已爆牌但尚未正式比点（仅本人可见；局部异化，不等于失败结算） */
+  busted: boolean
+  /** 是否已经服务端正式结算 */
+  settled: boolean
+  /** 服务端确认的最终结果（未结算为 null） */
+  outcome: 'WIN' | 'LOSE' | 'PUSH' | 'JACK_WIN' | null
+}
+
+/** 从任一端的快照手牌构建选中视觉状态；他人隐藏倍率时用公开张数层级替代。 */
+export function selectedStateOf(
+  hand: HandVisualSource | null | undefined,
+): SelectedHandState {
+  if (!hand) {
+    return { handId: null, tier: 0, fiveDragon: false, jack: false, busted: false, settled: false, outcome: null }
   }
-  if (base === 0) return 0
-  const boost = riskyGroups >= 2 ? 1 : 0
-  // 12x（tier5）在环境层按 3 计：金色专属表现在局部层，不推高全局红系压暗
-  return Math.min(4, Math.min(base, 3) + boost)
+  const tier = hand.multiplier !== null
+    ? tierOf(hand.multiplier)
+    : tierForKnownCards(hand.cardCount ?? 0)
+  return {
+    handId: hand.id,
+    tier,
+    fiveDragon: hand.status === 'FIVE_DRAGON',
+    jack: hand.status === 'JACK',
+    busted: hand.busted === true,
+    settled: hand.settled,
+    outcome: (hand.result?.outcome as SelectedHandState['outcome']) ?? null,
+  }
+}
+
+/**
+ * 环境压迫等级（0..4，驱动 AmbientPressure 与 TableBackdrop）——
+ * **跟随当前选中的那组手牌**，与其它手牌无关：
+ *
+ * - 无选中 → 0（正常环境）；
+ * - 未结算：按该组倍率 1x/2x/4x/8x → 0/1/2/3；12x 五小龙进入专属压迫氛围（3），
+ *   金色仪式语言由局部层（HandOmen tier 5）表达，不与红系压暗混淆；
+ * - 爆牌未比点：环境保持压迫（按 8x 计 3），但不得提前进入失败结算表现；
+ * - 已结算（服务端确认结果，不由客户端动画猜测）：
+ *   胜/Jack → 0（由暗转亮的成功反馈）；平局 → 0（局部法阵中性反馈）；
+ *   败 → 保留深色压迫（max(2, tier)，封顶 3），体现失败。
+ *
+ * 注意：outcome 一律是**观察者视角**的结果——服务端 HandView.result 是手牌
+ * 拥有者（玩家）的结果，庄家观察者须经 {@link dealerOutcomeOf} 翻转后再传入。
+ */
+export function ambientOfSelected(sel: SelectedHandState): number {
+  if (sel.handId === null) return 0
+  if (sel.settled) {
+    switch (sel.outcome) {
+      case 'WIN':
+      case 'JACK_WIN':
+      case 'PUSH':
+        return 0
+      case 'LOSE':
+        return Math.max(2, Math.min(sel.tier, 3))
+      default:
+        return 0
+    }
+  }
+  if (sel.fiveDragon || sel.jack) return 3
+  // 爆牌未结算 = 8x（tier 3）压迫；普通倍率 1/2/4/8 → 0/1/2/3
+  return Math.min(sel.tier, 3)
+}
+
+/**
+ * 手牌拥有者（玩家）的结算结果 → 庄家视角的结果。
+ * 庄家与玩家对称支付：玩家胜 = 庄家负、玩家负 = 庄家胜、平局对双方都是平局、
+ * Jack（固定 +400 由庄家支付）对庄家是失败。
+ * 非庄家观察者查看他人手牌时保持拥有者视角（那是该手牌的公开事实）。
+ */
+export function dealerOutcomeOf(
+  outcome: SelectedHandState['outcome'],
+): SelectedHandState['outcome'] {
+  switch (outcome) {
+    case 'WIN':
+    case 'JACK_WIN':
+      return 'LOSE'
+    case 'LOSE':
+      return 'WIN'
+    default:
+      return outcome
+  }
 }

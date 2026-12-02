@@ -3,16 +3,19 @@ import { useEffect } from 'react'
 import PlayingCard from '../cards/PlayingCard'
 import { registerAnchor } from '../effects/anchors'
 import { useGameStore } from '../game/store'
+import { HandOmen } from './pressure/HandOmen'
 
 const STATUS_LABELS: Record<string, string> = {
   STAND: '停牌',
   BUST: '爆牌',
   FIVE_DRAGON: '五小龙',
+  JACK: 'JACK',
 }
 
 function dealerHint(phase: string | undefined, holeRevealed: boolean, status: string | null): string {
   if (status === 'BUST') return '庄家爆牌：未爆牌组获胜、爆牌组平局'
   if (status === 'FIVE_DRAGON') return '庄家组成五小龙'
+  if (status === 'JACK') return '庄家 Jack！初始两张 21 点，按 21 点正常比点'
   if (status === 'STAND') return '庄家已停牌'
   if (phase === 'OPERATION') return '庄家静候玩家完成操作'
   if (phase === 'DEALER_TURN' && !holeRevealed) return '庄家即将揭开暗牌……'
@@ -33,9 +36,16 @@ export default function DealerArea() {
 
   return (
     <section
-      className={`dealer-area${dealer.status === 'BUST' ? ' dealer-bust' : ''}`}
+      className={[
+        'dealer-area',
+        dealer.status === 'BUST' ? 'dealer-bust' : '',
+        dealer.status === 'FIVE_DRAGON' ? 'is-five-dragon' : '',
+        dealer.status === 'JACK' ? 'is-jack' : '',
+      ].filter(Boolean).join(' ')}
       ref={(el) => registerAnchor('dealer', el)}
     >
+      {/* 庄家五小龙：与玩家五小龙相同的常驻特效（圣辉/法阵/王冠/月相，§14.2） */}
+      {dealer.status === 'FIVE_DRAGON' && <HandOmen tier={5} />}
       <div className="dealer-plate">
         <span className="dealer-name">庄 家</span>
         <span className="dealer-rule">DEALER</span>

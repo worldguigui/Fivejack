@@ -219,7 +219,9 @@ body.body-scroll {
 .game-shell {
   width: min(1060px, 100%);
   position: relative;
-  z-index: 1;
+  /* 内容承载层置于环境层（.ambient-pressure z-40）之上：
+     全局环境只压暗牌桌底面（A 区），牌面与操作按钮（B/C 区）不受环境暗化影响 */
+  z-index: 45;
   display: flex;
   flex-direction: column;
   gap: 12px;
@@ -270,24 +272,10 @@ body.body-scroll {
 .opp-card .opp-name { font-weight: 700; color: #4a3a26; margin-bottom: 4px; }
 .opp-hands { display: flex; gap: 8px; flex-wrap: wrap; }
 .opp-hand { display: flex; flex-direction: column; gap: 2px; position: relative; }
-.opp-hand > *:not(.opp-omen) { position: relative; z-index: 1; }
+/* 常驻手牌特效（.hand-omen）垫底于内容，其余内容抬升 */
+.opp-hand > *:not(.hand-omen) { position: relative; z-index: 1; }
 .opp-hand .mini-cards { display: flex; --mc-w: 30px; }
 .opp-hand .pts { color: #7d6c4f; }
-
-/* 他人手牌的轻量危险提示（§5.6）：仅一只隐约血红眼睛，随公开张数推导的等级渐显，
-   不与高倍率手牌共用局部特效、不泄露任何未公开信息（素材 URL 由 OppCard 内联注入） */
-.opp-omen {
-  position: absolute;
-  inset: 0;
-  pointer-events: none;
-  opacity: 0;
-  transition: opacity 0.9s ease;
-  background-repeat: no-repeat;
-  background-position: right 6% top 8%;
-  background-size: 24% auto;
-}
-.opp-omen-2 { opacity: 0.28; }
-.opp-omen-3 { opacity: 0.46; }
 
 .own-zone {
   border: 1px solid rgba(110, 86, 46, 0.45);
@@ -313,9 +301,40 @@ body.body-scroll {
 .own-hand .hand-meta { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #7d6c4f; }
 .own-hand .hand-actions { display: flex; gap: 8px; }
 
+/* ---- 选中手牌（§视觉状态系统：全局环境跟随选中的那组手牌） ----
+   单机与联机共用语义：点击任意手牌即选中；选中框为金色高亮环，
+   只表达"环境数据源"，不改变手牌的可操作性（操作按钮仍按游戏状态渲染）。 */
+.own-hand.own-selectable { cursor: pointer; }
+.own-hand.own-selectable:hover { border-color: var(--gold-dim, #c9a45c); }
+.own-hand.is-selected {
+  border-color: #c9a45c;
+  box-shadow: 0 0 0 2px rgba(201, 164, 92, 0.55), 0 0 18px rgba(201, 164, 92, 0.35);
+}
+.opp-hand.opp-selectable { cursor: pointer; }
+.opp-hand.opp-selectable:hover .pts { color: #4a3a26; }
+.opp-hand.is-selected {
+  outline: 2px solid rgba(201, 164, 92, 0.65);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+/* 他人手牌结算后（观察者非败方）：常驻特效恢复平静，结果由结算标签表达 */
+.opp-hand.settled-calm .hand-omen { opacity: 0; transition: opacity 1.2s ease; }
+.opp-hand.settled-calm { box-shadow: none; }
+
 .outcome-tag { font-size: 12px; border-radius: 6px; padding: 1px 8px; }
 .outcome-tag.win { background: rgba(62, 112, 64, 0.18); color: #2e6b3e; }
 .outcome-tag.lose { background: rgba(122, 40, 36, 0.18); color: #5c2420; }
+
+/* 大厅负筹码提示（仅体验优化；服务端为准入权威） */
+.pvp-blocked-hint {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #a3392e;
+  background: rgba(163, 57, 46, 0.1);
+  border: 1px solid rgba(163, 57, 46, 0.35);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
 .outcome-tag.push { background: rgba(201, 164, 92, 0.3); color: #6e5416; }
 
 .countdown-bar {
@@ -338,12 +357,12 @@ body.body-scroll {
 .mini-card { display: inline-block; }
 .mini-card.card-wrap { width: var(--mc-w, 52px); }
 
-/* 练习模式返回按钮（浮在左上角） */
+/* 练习模式返回按钮（浮在右上角）；须高于内容承载层（.table-felt z-45）保证可点击 */
 .practice-back {
   position: absolute;
   top: 58px;
   right: 16px;
-  z-index: 40;
+  z-index: 50;
 }
 
 /* ------------------------------------------------------------------

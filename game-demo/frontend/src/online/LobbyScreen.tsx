@@ -25,6 +25,13 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
   const [records, setRecords] = useState<GameRecordView[] | null>(null)
   const [board, setBoard] = useState<Array<{ nickname: string; balance: number }> | null>(null)
 
+  // 负筹码提示（仅体验优化）：真正的准入校验在服务端（CHIPS_INSUFFICIENT_FOR_PVP），
+  // 余额以 balance.sync 推送的服务端权威值为准；= 0 不受限。
+  const negativeBalance = balance < 0
+  const pvpBlockedHint = negativeBalance
+    ? '当前筹码为负，无法匹配。请先通过单人模式恢复筹码。'
+    : null
+
   useEffect(() => {
     void api.records(localStorage.getItem('fd-token') ?? '')
       .then((r) => setRecords(r.records))
@@ -45,6 +52,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
 
       <section className="online-panel">
         <h3>快速匹配</h3>
+        {pvpBlockedHint && <p className="pvp-blocked-hint">{pvpBlockedHint}</p>}
         {queued ? (
           <div className="online-row">
             <span style={{ color: '#e3cf9e' }}>
@@ -72,7 +80,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
                 </div>
               </>
             )}
-            <button className="btn-gold" onClick={() => joinMatch(matchRole, hands)}>开始匹配</button>
+            <button className="btn-gold" disabled={negativeBalance} onClick={() => joinMatch(matchRole, hands)}>开始匹配</button>
           </div>
         )}
       </section>
@@ -92,7 +100,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
               </button>
             ))}
           </div>
-          <button className="btn-gold" onClick={() => createRoom(allowDealer, hands)}>创建</button>
+          <button className="btn-gold" disabled={negativeBalance} onClick={() => createRoom(allowDealer, hands)}>创建</button>
         </div>
       </section>
 
@@ -114,7 +122,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
           ))}
           <button
             className="btn-gold"
-            disabled={roomId.length < 4}
+            disabled={roomId.length < 4 || negativeBalance}
             onClick={() => joinRoom(roomId, joinRole, joinRole === 'DEALER' ? 0 : hands)}
           >
             加入

@@ -46,6 +46,22 @@ class RoomServiceTest {
     private RecordDao recordDao;
     private RoomService service;
 
+    /** 记录型会话注册表：捕获所有推送（uid → json 列表），供余额同步链路断言。 */
+    private static final class RecordingRegistry extends SessionRegistry {
+        final java.util.Map<String, List<String>> sent = new java.util.HashMap<>();
+
+        @Override
+        public void send(String uid, String json) {
+            sent.computeIfAbsent(uid, k -> new ArrayList<>()).add(json);
+        }
+
+        List<String> balanceSyncs(String uid) {
+            return sent.getOrDefault(uid, List.of()).stream()
+                    .filter(s -> s.contains("\"balance.sync\""))
+                    .toList();
+        }
+    }
+
     @BeforeEach
     void setUp() throws Exception {
         dataSource = new SingleConnectionDataSource("jdbc:sqlite::memory:", true);
@@ -76,13 +92,18 @@ class RoomServiceTest {
 
     /** 玩家把手里所有 PLAYING 手牌全部 STAND。 */
     private void standAllHands(String uid) {
-        Game game = service.roomOf(uid).engine().game();
+        standAllHands(service, uid);
+    }
+
+    /** 同上，但作用于指定服务实例（测试并行构造多个 RoomService 时使用）。 */
+    private void standAllHands(RoomService target, String uid) {
+        Game game = target.roomOf(uid).engine().game();
         boolean acted = true;
         while (acted) {
             acted = false;
             for (Hand hand : game.allHands()) {
                 if (hand.ownerId().equals(uid) && hand.status() == HandStatus.PLAYING) {
-                    service.action(user(uid), hand.id(), "STAND");
+                    target.action(user(uid), hand.id(), "STAND");
                     acted = true;
                 }
             }
@@ -95,8 +116,10 @@ class RoomServiceTest {
 
     @Test
     void negativeBalanceCannotCreateOrJoinPvp() {
-        // 负余额：创建房间拒绝
-        assertThrows(GameRuleException.class, () -> service.createRoom(user("u5"), false, 2));
+        // 负余额：创建房间拒绝（错误码 CHIPS_INSUFFICIENT_FOR_PVP）
+        GameRuleException create = assertThrows(GameRuleException.class,
+                () -> service.createRoom(user("u5"), false, 2));
+        assertEquals(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP, create.code());
         // 负余额：加入房间拒绝（玩家身份）
         RoomView created = service.createRoom(user("u1"), false, 2); // u1 = 400（系统庄桌）
         assertThrows(GameRuleException.class,
@@ -108,6 +131,44 @@ class RoomServiceTest {
         // 零余额：允许参与 PVP
         service.joinRoom(user("u6"), created.roomId(), TableConfig.SeatRole.PLAYER, 2);
         assertEquals(2, viewOf("u1").seats().size());
+    }
+
+    @Test
+    void staleWsSnapshotRejectedOnCreateAndJoin() {
+        // 生产缺陷复现：WS 会话里存的是连接时刻的 UserRecord；连接后余额转负，
+        // 凭旧快照建房/入座必须被拒（准入必须读 DB 权威余额，§16.3）。
+        UserRecord staleU1 = user("u1"); // 快照余额 400
+        UserRecord staleU2 = user("u2"); // 快照余额 350
+        userDao.updateBalance("u1", -3600);
+        userDao.updateBalance("u2", -1);
+
+        GameRuleException create = assertThrows(GameRuleException.class,
+                () -> service.createRoom(staleU1, false, 2));
+        assertEquals(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP, create.code());
+
+        RoomView room = service.createRoom(user("u3"), false, 2); // u3 = 300 合法
+        GameRuleException join = assertThrows(GameRuleException.class,
+                () -> service.joinRoom(staleU2, room.roomId(), TableConfig.SeatRole.PLAYER, 2));
+        assertEquals(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP, join.code());
+        assertEquals(1, viewOf("u3").seats().size(), "拒绝时不得产生座位");
+
+        // 庄家身份同样拒绝
+        RoomView dealerRoom = service.createRoom(user("u4"), true, 2);
+        assertThrows(GameRuleException.class,
+                () -> service.joinRoom(staleU2, dealerRoom.roomId(), TableConfig.SeatRole.DEALER, 0));
+        assertEquals(1, viewOf("u4").seats().size());
+    }
+
+    @Test
+    void zeroAndPositiveBalanceMatrixAllowedAtAllEntries() {
+        // §16.3 准入矩阵：0 / 1 / 500 全入口放行（创建、加入、庄家身份）
+        RoomView r0 = service.createRoom(user("u6"), true, 2);       // 0 允许建房（开庄家位）
+        service.joinRoom(user("u1"), r0.roomId(), TableConfig.SeatRole.PLAYER, 2);
+        userDao.updateBalance("u2", 1);
+        service.joinRoom(user("u2"), r0.roomId(), TableConfig.SeatRole.DEALER, 0); // 1 允许以庄家入座
+        assertEquals(3, viewOf("u6").seats().size());
+        assertEquals(0, viewOf("u6").seats().stream().filter(s -> s.uid().equals("u6"))
+                .findFirst().orElseThrow().balance());
     }
 
     @Test
@@ -490,6 +551,74 @@ class RoomServiceTest {
         assertEquals(350, userDao.findByUid("u2").orElseThrow().balance());
     }
 
+    @Test
+    void balanceSyncReachesDealerAndPlayersOnSettleAndLeave() throws InterruptedException {
+        // 统一筹码同步链路：结算与退出都必须向玩家和庄家推送 DB 权威余额（玩家庄家同一机制）。
+        RecordingRegistry recording = new RecordingRegistry();
+        RoomService observed = new RoomService(userDao, recordDao, recording, new ObjectMapper(),
+                new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
+
+        RoomView created = observed.createRoom(user("u4"), true, 2);
+        observed.joinRoom(user("u3"), created.roomId(), TableConfig.SeatRole.DEALER, 0);
+        observed.startRound(user("u4"));
+        standAllHands(observed, "u4");
+        finishHumanDealer(observed, "u4", "u3");
+        assertEquals(Room.Status.SETTLED, observed.roomOf("u4").status());
+
+        long u4Db = userDao.findByUid("u4").orElseThrow().balance();
+        long u3Db = userDao.findByUid("u3").orElseThrow().balance();
+
+        // 结算推送：庄家与玩家各收到至少一条 balance.sync，最后一条 = DB 权威值
+        List<String> dealerSyncs = recording.balanceSyncs("u3");
+        List<String> playerSyncs = recording.balanceSyncs("u4");
+        assertFalse(dealerSyncs.isEmpty(), "庄家结算后必须收到余额同步");
+        assertFalse(playerSyncs.isEmpty(), "玩家结算后必须收到余额同步");
+        assertTrue(dealerSyncs.get(dealerSyncs.size() - 1).contains("\"balance\":" + u3Db),
+                "庄家最后一条余额同步必须是 DB 权威值: " + dealerSyncs);
+        assertTrue(playerSyncs.get(playerSyncs.size() - 1).contains("\"balance\":" + u4Db),
+                "玩家最后一条余额同步必须是 DB 权威值: " + playerSyncs);
+
+        // 庄家退出房间：不刷新页面也收到退出时刻的最新余额
+        observed.leave(user("u3"));
+        List<String> afterLeave = recording.balanceSyncs("u3");
+        assertTrue(afterLeave.size() > dealerSyncs.size(), "退出必须再推送一次余额");
+        assertTrue(afterLeave.get(afterLeave.size() - 1).contains("\"balance\":" + u3Db),
+                "退出推送余额必须与 DB 一致: " + afterLeave);
+
+        // 庄家快照冗余通道：game.view 的 dealer.accountBalance 对所有观察者可见且等于 DB 值
+        // （与 room.view 座位余额同一公开口径；balance.sync 仍是统一推送机制）
+        List<String> dealerViews = recording.sent.getOrDefault("u3", List.of()).stream()
+                .filter(s -> s.contains("\"game.view\"")).toList();
+        assertFalse(dealerViews.isEmpty());
+        assertTrue(dealerViews.get(dealerViews.size() - 1)
+                        .contains("\"accountBalance\":" + u3Db),
+                "庄家观察者的 game.view 应携带账号余额: " + dealerViews.get(dealerViews.size() - 1));
+        List<String> playerViews = recording.sent.getOrDefault("u4", List.of()).stream()
+                .filter(s -> s.contains("\"game.view\"")).toList();
+        assertFalse(playerViews.isEmpty());
+        assertTrue(playerViews.get(playerViews.size() - 1)
+                        .contains("\"accountBalance\":" + u3Db),
+                "玩家观察者的 game.view 同样携带庄家账号余额（公开口径）");
+    }
+
+    @Test
+    void midGameLeavePushesCurrentBalanceImmediately() {
+        // 局内退出：立即推送退出时刻余额（此后结算变化仍逐笔推送），无需等本局结束或刷新页面。
+        RecordingRegistry recording = new RecordingRegistry();
+        RoomService observed = new RoomService(userDao, recordDao, recording, new ObjectMapper(),
+                new TransactionTemplate(new DataSourceTransactionManager(dataSource)));
+        RoomView created = observed.createRoom(user("u1"), false, 2);
+        observed.joinRoom(user("u2"), created.roomId(), TableConfig.SeatRole.PLAYER, 2);
+        observed.startRound(user("u1"));
+        assertTrue(recording.balanceSyncs("u2").isEmpty());
+
+        userDao.updateBalance("u2", 12345); // 退出前账号余额被外部改变（如单人模式结算）
+        observed.leave(user("u2"));
+        List<String> syncs = recording.balanceSyncs("u2");
+        assertEquals(1, syncs.size(), "局内退出应立即推送一次余额");
+        assertTrue(syncs.get(0).contains("\"balance\":12345"), "推送的是 DB 权威值: " + syncs);
+    }
+
     // ------------------------------------------------------------------
     // 辅助
     // ------------------------------------------------------------------
@@ -512,22 +641,28 @@ class RoomServiceTest {
 
     /** 人类庄桌：反复提交 STAND 并等待，直到房间真正到达 SETTLED（第一步为揭暗牌）。 */
     private void finishHumanDealer(String dealerUid) throws InterruptedException {
+        finishHumanDealer(service, "u4", dealerUid);
+    }
+
+    /** 同上，但作用于指定服务实例与玩家 uid（测试并行构造多个 RoomService 时使用）。 */
+    private void finishHumanDealer(RoomService target, String playerUid, String dealerUid)
+            throws InterruptedException {
         int guard = 0;
-        while (service.roomOf("u4") != null
-                && service.roomOf("u4").status() == Room.Status.PLAYING
+        while (target.roomOf(playerUid) != null
+                && target.roomOf(playerUid).status() == Room.Status.PLAYING
                 && guard++ < 20) {
             try {
-                service.dealerChoice(user(dealerUid), "STAND");
+                target.dealerChoice(user(dealerUid), "STAND");
             } catch (GameRuleException e) {
                 // 超时接管或阶段变化的场景：交给清扫兜底
-                service.sweep();
+                target.sweep();
             }
             int wait = 0;
-            while (service.roomOf("u4") != null
-                    && service.roomOf("u4").status() == Room.Status.PLAYING
+            while (target.roomOf(playerUid) != null
+                    && target.roomOf(playerUid).status() == Room.Status.PLAYING
                     && wait++ < 30) {
                 Thread.sleep(100);
-                service.sweep();
+                target.sweep();
             }
         }
     }

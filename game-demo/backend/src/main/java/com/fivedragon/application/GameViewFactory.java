@@ -44,6 +44,17 @@ public final class GameViewFactory {
 
     /** 生成观察者视角的完整快照；sinceEventIndex 之后的新事件一并返回。 */
     public GameView toView(Game game, String viewerId, long sinceEventIndex, long nowMs) {
+        return toView(game, viewerId, sinceEventIndex, nowMs, null);
+    }
+
+    /**
+     * 带庄家账号余额的快照（联机用）：humanDealer 观察者可额外看到自己的账号余额，
+     * 与玩家的 player.balance 形成对称的快照冗余通道（balance.sync 仍是统一推送机制）。
+     *
+     * @param dealerAccountBalance 人类庄观察者的账号余额（DB 权威值）；非庄家观察者传 null
+     */
+    public GameView toView(Game game, String viewerId, long sinceEventIndex, long nowMs,
+                           Long dealerAccountBalance) {
         List<GameEvent> rawEvents = game.eventsSince((int) Math.max(0, sinceEventIndex));
         List<GameEvent> visibleEvents = new ArrayList<>();
         for (GameEvent event : rawEvents) {
@@ -80,7 +91,7 @@ public final class GameViewFactory {
                         game.rules().baseBet(), game.rules().jackFixedBonus(),
                         game.rules().minHands(), game.rules().maxHands(), game.rules().withJokers()),
                 viewerId,
-                toDealerView(game, viewerId),
+                toDealerView(game, viewerId, dealerAccountBalance),
                 player,
                 countdown,
                 game.events().size(),
@@ -237,7 +248,7 @@ public final class GameViewFactory {
     }
 
     /** 庄家视图：暗牌对所有人隐藏，直到公开揭开；人类庄家例外（随时可看自己的暗牌）。 */
-    private DealerView toDealerView(Game game, String viewerId) {
+    private DealerView toDealerView(Game game, String viewerId, Long dealerAccountBalance) {
         Hand hand = game.dealer().hand();
         boolean revealed = game.dealer().isHoleRevealed();
         boolean houseViewer = viewerId != null && viewerId.equals(game.humanDealerId());
@@ -251,13 +262,17 @@ public final class GameViewFactory {
             status = "BUST";
         } else if (game.dealer().isFiveDragon()) {
             status = "FIVE_DRAGON";
+        } else if (game.dealer().isInitialTwentyOne()) {
+            // 庄家 Jack（初始 21）：双方可见的公开牌型，整局保持（§14 特效）
+            status = "JACK";
         } else if (game.dealer().isStoodFinal()) {
             status = "STAND";
         }
+        // 庄家账号余额公开（与 room.view 座位余额同一口径）；系统庄桌（无人类庄）为 null
         return new DealerView(hand.id(), cards, hand.faceUpPoints(game.rules()),
                 canSee ? Integer.valueOf(hand.totalPoints(game.rules())) : null,
                 hand.multiplier(), game.dealerDelta(),
-                hand.cardCount(), revealed, status);
+                hand.cardCount(), revealed, status, dealerAccountBalance);
     }
 
     private CardView toCardView(DealtCard dealt, boolean canSee) {

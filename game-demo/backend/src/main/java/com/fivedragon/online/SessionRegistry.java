@@ -51,7 +51,11 @@ public class SessionRegistry {
         return session != null && session.isOpen();
     }
 
-    /** 发送 JSON 文本；失败不影响调用方（连接已坏由关闭回调处理）。 */
+    /**
+     * 发送 JSON 文本。推送失败（发送锁超时/缓冲溢出等半开连接）时主动关闭会话：
+     * 静默吞掉会让客户端停留在"看似在线却收不到推送"的状态，余额等权威值将一直
+     * 陈旧到用户手动刷新；关闭后客户端自动重连，由 welcome 补发最新账号余额自愈。
+     */
     public void send(String uid, String json) {
         WebSocketSession session = sessions.get(uid);
         if (session == null || !session.isOpen()) {
@@ -60,7 +64,12 @@ public class SessionRegistry {
         try {
             session.sendMessage(new TextMessage(json));
         } catch (Exception e) {
-            log.debug("推送失败 uid={}", uid, e);
+            log.debug("推送失败，关闭半开会话等待重连 uid={}", uid, e);
+            try {
+                session.close(org.springframework.web.socket.CloseStatus.SESSION_NOT_RELIABLE);
+            } catch (Exception closeEx) {
+                log.debug("关闭半开会话失败 uid={}", uid, closeEx);
+            }
         }
     }
 }

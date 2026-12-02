@@ -15,7 +15,7 @@ import { api } from './api/client'
 import { useOnlineStore } from './online/store'
 import { AmbientPressure } from './components/pressure/AmbientPressure'
 import { TableBackdrop } from './components/backdrop/TableBackdrop'
-import { ambientLevel } from './game/pressure'
+import { ambientOfSelected, selectedStateOf } from './game/pressure'
 
 /**
  * 自适应卡宽：根据手牌组数与视口尺寸计算，保证所有面板
@@ -76,16 +76,12 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
 
   useGameLoop()
 
-  // 全局环境层：按未结算手牌的风险聚合驱动（已结算手牌不再影响环境）
-  const ambient = useGameStore((s) =>
-    s.display
-      ? ambientLevel(s.display.hands.map((h) => ({
-          multiplier: h.multiplier || null,
-          settled: h.settled,
-          cardCount: h.cards.length,
-        })))
-      : 0,
-  )
+  // 全局环境层：跟随当前选中的手牌（§视觉状态系统）——
+  // 切换选中即切换环境；选中已结算手牌展示其最终结果反馈；与其它手牌无关。
+  const ambient = useGameStore((s) => {
+    const selected = s.display?.hands.find((h) => h.id === s.selectedId)
+    return ambientOfSelected(selectedStateOf(selected))
+  })
 
   // 全局震屏（由特效层按需触发）
   useEffect(() => {

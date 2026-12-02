@@ -104,9 +104,10 @@ class GameViewFactoryTest {
         assertEquals(HandStatus.JACK, h1.status());
         assertTrue(h1.settled());
 
-        HandView h2 = u1.hands().get(1); // 爆牌未结算：状态必须脱敏为 STAND
+        HandView h2 = u1.hands().get(1); // 爆牌未停牌：操作状态保持 PLAYING（不得因爆牌流转）
         assertFalse(h2.cards().stream().allMatch(CardView::faceUp));
-        assertEquals(HandStatus.STAND, h2.status(), "爆牌状态不得向庄家泄露");
+        assertEquals(HandStatus.PLAYING, h2.status(), "爆牌不得通过操作状态泄露");
+        assertNull(h2.busted(), "内部爆牌标记对庄家必须缺省");
         assertFalse(h2.settled());
 
         // 庄家可见自己的暗牌（houseViewer）
@@ -230,11 +231,17 @@ class GameViewFactoryTest {
 
     @Test
     void compareCandidatesOnlyForDealerViewer() {
-        GameEngine engine = engineWithBust(); // 两组均已结束（hand-u1-1 结算、hand-u1-2 可比点）
-
+        GameEngine engine = engineWithBust(); // hand-u1-1 Jack 已结算；hand-u1-2 爆牌但仍在操作中
         GameView dealerView = factory.toView(engine.game(), "u3", 0, 0);
-        assertEquals(1, dealerView.compareCandidates().size()); // hand-u1-2（已停牌未结算）
-        assertTrue(dealerView.compareCandidates().contains("hand-u1-2"));
+        // 爆牌但未停牌的手牌不可提前比点：庄家不能借候选列表推断内部爆牌（§6.2）
+        assertTrue(dealerView.compareCandidates().isEmpty(),
+                "仍在操作中的爆牌手牌不得进入可比点列表");
+
+        // 玩家主动停牌后才进入可比点状态（庄家无从得知停牌的原因是爆牌）
+        engine.playerStand("u1", "hand-u1-2");
+        GameView after = factory.toView(engine.game(), "u3", 0, 0);
+        assertEquals(1, after.compareCandidates().size()); // hand-u1-2（已停牌未结算）
+        assertTrue(after.compareCandidates().contains("hand-u1-2"));
 
         GameView playerView = factory.toView(engine.game(), "u1", 0, 0);
         assertTrue(playerView.compareCandidates().isEmpty());

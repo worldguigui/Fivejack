@@ -5,16 +5,16 @@
 
 :root {
   --gold: #c9a45c;
-  --gold-bright: #e6c78a;
+  --gold-bright: #a9802a;
   --gold-dim: rgba(201, 164, 92, 0.35);
   --gold-faint: rgba(201, 164, 92, 0.14);
   --crimson: #a32638;
   --crimson-bright: #d4352a;
-  --ink: #0b0708;
-  --panel: rgba(22, 13, 12, 0.72);
-  --panel-border: rgba(201, 164, 92, 0.3);
-  --text: #e8dcc3;
-  --text-dim: #a89877;
+  --ink: #d8ceb4;
+  --panel: rgba(247, 240, 221, 0.75);
+  --panel-border: rgba(110, 86, 46, 0.42);
+  --text: #33271a;
+  --text-dim: #7d6c4f;
   --card-w: 100px;
 }
 
@@ -50,13 +50,12 @@ button {
 
 .table-felt {
   height: 100%;
+  position: relative;
+  z-index: 1;
   display: flex;
   flex-direction: column;
-  background:
-    radial-gradient(1100px 560px at 50% 24%, rgba(133, 32, 36, 0.16), transparent 62%),
-    radial-gradient(1400px 800px at 50% 118%, rgba(0, 0, 0, 0.85), transparent 58%),
-    radial-gradient(900px 420px at 85% 0%, rgba(201, 164, 92, 0.05), transparent 60%),
-    linear-gradient(180deg, #150c0e 0%, #0e0709 46%, #080405 100%);
+  /* 基础环境材质由 TableBackdrop 提供（旧纸张/石材底色 + 血迹侵蚀 + 宗教装饰），此处保持透明 */
+  background: none;
 }
 
 .table-felt::before {
@@ -76,6 +75,84 @@ button {
 
 .app.is-shaking .table-felt {
   animation: table-shake 0.42s cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+
+/* ================================================================
+   牌桌整体背景（TableBackdrop 组件，单人/联机共用）
+   —— "背景负责营造恐怖，倍率负责唤醒恐怖，胜负负责释放恐怖" ——
+
+   底层 环境材质：旧纸张/石材底色 + 胶片暗部（本层常驻、克制）；
+   血迹与侵蚀斑块：受控随机布点（gameId 种子），每局不同、重渲染不跳动；
+   中层 宗教装饰：天使雕像（远处压迫主体）/月相/不完整法阵/枯萎玫瑰/圣辉，
+   随全局压迫等级（ambient 0..4）渐显，构成世界观但不与牌面争夺注意力；
+   底层动态：暗红烟雾极慢漂移（唯一持续动画，transform 合成层）。
+   手牌局部的血丝/血红眼睛等危险元素不在本组件（HandOmen 按各手牌倍率渲染）。
+   ================================================================ */
+.table-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  background:
+    radial-gradient(1100px 560px at 50% 24%, rgba(96, 26, 24, 0.13), transparent 62%),
+    radial-gradient(900px 420px at 85% 0%, rgba(160, 130, 70, 0.05), transparent 60%),
+    linear-gradient(180deg, #ddd3b8 0%, #d2c6a6 46%, #c2b48e 100%);
+}
+.tb-base {
+  position: absolute;
+  inset: 0;
+  /* 旧纸张纹理 + 上下胶片暗部 */
+  background-image:
+    radial-gradient(1400px 800px at 50% 118%, rgba(58, 34, 12, 0.16), transparent 58%),
+    repeating-linear-gradient(43deg, rgba(90, 70, 40, 0.03) 0 2px, transparent 2px 5px),
+    repeating-linear-gradient(-41deg, rgba(60, 45, 20, 0.04) 0 3px, transparent 3px 7px);
+}
+.tb-stain { position: absolute; }
+
+/* —— 中层：宗教装饰（随全局压迫等级渐显） —— */
+.tb-religious {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 1.4s ease;
+}
+.tb-angel { top: -3vh; filter: blur(5px) brightness(0.55) saturate(0.7); }
+.tb-moon { width: 6vw; filter: brightness(0.8) saturate(0.75); }
+.tb-circle { width: 30vw; filter: blur(1px) brightness(0.7); }
+.tb-rose { bottom: 5vh; width: 6vw; filter: brightness(0.75) saturate(0.7); }
+.tb-emblem { left: 50%; top: 3vh; width: 12vw; transform: translateX(-50%); filter: blur(1px) brightness(0.85); }
+
+.table-backdrop[data-level='1'] .tb-angel { opacity: 0.1; }
+.table-backdrop[data-level='1'] .tb-moon { opacity: 0.08; }
+.table-backdrop[data-level='1'] .tb-rose { opacity: 0.07; }
+.table-backdrop[data-level='2'] .tb-angel { opacity: 0.17; }
+.table-backdrop[data-level='2'] .tb-moon { opacity: 0.11; }
+.table-backdrop[data-level='2'] .tb-rose { opacity: 0.1; }
+.table-backdrop[data-level='2'] .tb-circle { opacity: 0.08; }
+.table-backdrop[data-level='3'] .tb-angel { opacity: 0.24; }
+.table-backdrop[data-level='3'] .tb-moon { opacity: 0.14; }
+.table-backdrop[data-level='3'] .tb-rose { opacity: 0.12; }
+.table-backdrop[data-level='3'] .tb-circle { opacity: 0.12; }
+.table-backdrop[data-level='4'] .tb-angel { opacity: 0.3; }
+.table-backdrop[data-level='4'] .tb-moon { opacity: 0.17; }
+.table-backdrop[data-level='4'] .tb-rose { opacity: 0.14; }
+.table-backdrop[data-level='4'] .tb-circle { opacity: 0.16; }
+.table-backdrop[data-level='4'] .tb-emblem { opacity: 0.08; }
+
+/* —— 底层动态：暗红烟雾（唯一持续动画，极慢漂移；prefers-reduced-motion 停用） —— */
+.tb-smoke {
+  position: absolute;
+  animation-name: tb-smoke-drift;
+  animation-timing-function: ease-in-out;
+  animation-iteration-count: infinite;
+  will-change: transform;
+}
+@keyframes tb-smoke-drift {
+  0%, 100% { transform: scaleX(var(--flip, 1)) translate(0, 0); }
+  50% { transform: scaleX(var(--flip, 1)) translate(calc(var(--drift, 6) * 1vw), 2.5vh); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tb-smoke { animation: none; }
 }
 
 @keyframes table-shake {
@@ -158,9 +235,10 @@ button {
   color: var(--gold-bright);
 }
 
-.phase-badge.phase-operation { border-color: rgba(163, 38, 56, 0.7); color: #e8b4a0; }
-.phase-badge.phase-dealer_turn { border-color: var(--gold-dim); color: var(--gold-bright); }
-.phase-badge.phase-settled { border-color: rgba(140, 150, 160, 0.5); color: #b8c0c8; }
+/* 阶段印章：实底色票（纸上清晰可辨） */
+.phase-badge.phase-operation { background: rgba(122, 40, 36, 0.85); border-color: rgba(94, 30, 26, 0.9); color: #f0d9cd; }
+.phase-badge.phase-dealer_turn { background: rgba(90, 62, 18, 0.85); border-color: rgba(110, 86, 46, 0.9); color: #f0e2bd; }
+.phase-badge.phase-settled { background: rgba(60, 66, 74, 0.85); border-color: rgba(74, 84, 94, 0.9); color: #d6dde3; }
 
 .topbar-right {
   display: flex;
@@ -248,7 +326,7 @@ button {
   background:
     radial-gradient(420px 180px at 50% 0%, rgba(163, 38, 56, 0.1), transparent 70%),
     var(--panel);
-  box-shadow: inset 0 0 40px rgba(0, 0, 0, 0.45), 0 6px 24px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 0 40px rgba(80, 60, 30, 0.18), 0 6px 24px rgba(60, 40, 16, 0.3);
 }
 
 .dealer-area::before,
@@ -318,9 +396,9 @@ button {
   background: rgba(0, 0, 0, 0.45);
 }
 
-.status-busted { color: #ff7b66; border-color: #b31212; text-shadow: 0 0 12px rgba(212, 53, 42, 0.8); }
+.status-busted { color: #a03228; border-color: #7a1210; text-shadow: none; }
 .status-five_dragon { color: var(--gold-bright); border-color: var(--gold); text-shadow: 0 0 14px rgba(230, 199, 138, 0.8); }
-.status-initial_21 { color: #ff9d7a; border-color: var(--crimson-bright); }
+.status-initial_21 { color: #7a3420; border-color: var(--crimson-bright); }
 .status-stood { color: var(--text-dim); border-color: rgba(168, 152, 119, 0.4); }
 
 .dealer-bust {
@@ -331,6 +409,7 @@ button {
 /* ---------- 点数徽章 ---------- */
 
 .points-badge {
+  color: #f0e9d2;
   display: inline-flex;
   align-items: baseline;
   gap: 5px;
@@ -362,12 +441,12 @@ button {
 }
 
 .points-bust .points-num {
-  color: #ff7b66;
+  color: #a03228;
   text-shadow: 0 0 12px rgba(212, 53, 42, 0.7);
 }
 
 .points-dragon .points-num {
-  color: #ffe9a8;
+  color: #6e5416;
   text-shadow: 0 0 16px rgba(255, 216, 115, 0.85);
 }
 
@@ -458,7 +537,7 @@ button {
   padding: 8px 12px 9px;
   border: 1px solid rgba(201, 164, 92, 0.18);
   border-radius: 12px;
-  background: linear-gradient(180deg, rgba(24, 14, 13, 0.82), rgba(14, 8, 8, 0.82));
+  background: linear-gradient(180deg, rgba(248, 241, 222, 0.86), rgba(238, 228, 202, 0.86));
   box-shadow: inset 0 0 24px rgba(0, 0, 0, 0.4), 0 4px 18px rgba(0, 0, 0, 0.35);
   transition: border-color 0.3s, box-shadow 0.3s;
 }
@@ -517,8 +596,8 @@ button {
   background: radial-gradient(
     closest-side,
     transparent var(--spot, 46%),
-    rgba(88, 6, 10, calc(var(--pv, 0) * 0.55)) 78%,
-    rgba(30, 2, 4, var(--pv, 0)) 100%
+    rgba(62, 16, 12, calc(var(--pv, 0) * 0.55)) 78%,
+    rgba(22, 6, 5, var(--pv, 0)) 100%
   );
   transition: opacity 0.6s, background 0.6s;
   z-index: 0;
@@ -546,16 +625,22 @@ button {
 }
 
 /* 等级差异化：2x 面板微暗；4x 起面板底色加深并收紧边框；8x 边框转为暗红 */
-.pressure-2 .hand-panel, .pressure-2 .own-hand { background: rgba(10, 2, 3, 0.18); }
-.pressure-3 .hand-panel, .pressure-3 .own-hand { background: rgba(10, 2, 3, 0.32); border-color: rgba(163, 38, 56, 0.45); }
-.pressure-3 .own-hand { border-color: rgba(163, 38, 56, 0.45); }
+.hand-panel.pressure-2, .own-hand.pressure-2 { background: rgba(10, 2, 3, 0.18); }
+/* 4x 起面板被暗部侵蚀：纸面深墨文字翻为亮色，保证点数/倍率/状态可读（§7.3） */
+.hand-panel.pressure-2, .hand-panel.pressure-3, .hand-panel.pressure-4, .hand-panel.pressure-5,
+.own-hand.pressure-2, .own-hand.pressure-3, .own-hand.pressure-4, .own-hand.pressure-5 {
+  --text: #e8dcc3;
+  --text-dim: #a89877;
+}
+.hand-panel.pressure-3, .own-hand.pressure-3 { background: rgba(12, 3, 3, 0.32); border-color: rgba(122, 30, 36, 0.4); }
+.own-hand.pressure-3 { border-color: rgba(163, 38, 56, 0.45); }
 
 /* —— 第三层：牌面 ——
    边缘明暗随层级收紧（静态 filter，无动画开销）；呼吸用 transform（合成层）。 */
 .pressure-1 .card-svg { filter: drop-shadow(0 3px 6px rgba(0,0,0,.5)); }
-.pressure-2 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(163, 38, 56, 0.35)); }
-.pressure-3 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 10px rgba(163, 38, 56, 0.6)); }
-.pressure-4 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.6)) drop-shadow(0 0 15px rgba(150, 20, 30, 0.8)); }
+.pressure-2 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 6px rgba(70, 18, 16, 0.5)); }
+.pressure-3 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.55)) drop-shadow(0 0 10px rgba(88, 16, 14, 0.6)); }
+.pressure-4 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.6)) drop-shadow(0 0 15px rgba(96, 14, 12, 0.75)); }
 .pressure-5 .card-svg { filter: drop-shadow(0 4px 8px rgba(0,0,0,.6)) drop-shadow(0 0 16px rgba(255, 176, 46, 0.8)); }
 
 /* 局部光照收缩（8x 起）：牌面表面亮度轻微下降，中心信息保持可读 */
@@ -594,17 +679,17 @@ button {
   pointer-events: none;
   opacity: 0;
   transition: opacity 0.6s;
-  box-shadow: inset 0 0 34px rgba(0, 0, 0, 0.6), inset 0 0 70px rgba(88, 6, 10, 0.4);
+  box-shadow: inset 0 0 34px rgba(0, 0, 0, 0.6), inset 0 0 70px rgba(58, 14, 10, 0.4);
   z-index: 2;
 }
-.pressure-3 .hand-panel::after, .pressure-3 .own-hand::after { opacity: 0.5; }
-.pressure-4 .hand-panel::after, .pressure-4 .own-hand::after {
+.hand-panel.pressure-3::after, .own-hand.pressure-3::after { opacity: 0.5; }
+.hand-panel.pressure-4::after, .own-hand.pressure-4::after {
   opacity: 0.8;
   animation: shadow-breathe 2.8s ease-in-out infinite;
 }
-.pressure-5 .hand-panel::after, .pressure-5 .own-hand::after {
+.hand-panel.pressure-5::after, .own-hand.pressure-5::after {
   opacity: 0.85;
-  box-shadow: inset 0 0 34px rgba(0, 0, 0, 0.6), inset 0 0 70px rgba(122, 86, 14, 0.45);
+  box-shadow: inset 0 0 34px rgba(0, 0, 0, 0.6), inset 0 0 70px rgba(108, 78, 16, 0.42);
   animation: shadow-breathe 2s ease-in-out infinite;
   border-color: rgba(255, 176, 46, 0.55);
 }
@@ -614,8 +699,8 @@ button {
 }
 
 /* 五小龙专属纹饰（12x）：克制的金色双线内框，特殊牌型一眼可辨（§4.1） */
-.pressure-5 .hand-panel::before,
-.pressure-5 .own-hand::before {
+.hand-panel.pressure-5::before,
+.own-hand.pressure-5::before {
   content: '';
   position: absolute;
   inset: 5px;
@@ -627,14 +712,90 @@ button {
   z-index: 2;
 }
 
-.hand-panel > *:not(.pressure-vignette) {
-  position: relative;
-  z-index: 1;
+/* —— 上层：手牌局部危险装饰（HandOmen 组件，素材资产版） ——
+   "背景负责营造恐怖，倍率负责唤醒恐怖"：血红眼睛/血丝/荆棘/侵蚀随各手牌倍率
+   逐级点亮；12x 五小龙转独立宗教语言（圣辉/法阵/王冠/月相，暗旧金）。
+   全部静态图层，data-tier 门控 + opacity 过渡；装饰位于内容层之下。 */
+.hand-omen {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
 }
-  50% { box-shadow: inset 0 0 34px rgba(0,0,0,.55), 0 4px 18px rgba(0,0,0,.35), 0 0 26px rgba(212,53,42,.4); }
+.hand-omen .ho {
+  position: absolute;
+  opacity: 0;
+  transition: opacity 0.9s ease;
 }
+/* —— 血丝（2x 一条 → 8x 密布） —— */
+.ho-vein-1 { left: -6%; bottom: -8%; width: 62%; transform: rotate(-14deg); }
+.ho-vein-2 { right: -14%; top: -10%; width: 74%; transform: rotate(138deg); }
+.ho-vein-3 { left: 16%; bottom: -16%; width: 86%; transform: rotate(6deg); }
+/* —— 血红眼睛（4x 一只 → 8x 三只，注视角落） —— */
+.ho-eye-1 { right: 4%; top: 8%; width: 26%; }
+.ho-eye-2 { left: 1%; top: 40%; width: 19%; transform: scaleX(-1) rotate(-8deg); }
+.ho-eye-3 { right: 10%; bottom: 20%; width: 22%; transform: rotate(10deg); }
+/* —— 局部侵蚀 / 荆棘 / 烟雾（8x 起） —— */
+.ho-erosion { right: -12%; bottom: -10%; width: 52%; }
+.ho-thorns { left: 50%; top: -30px; width: 44%; transform: translateX(-50%) rotate(-4deg); }
+.ho-smoke { left: -12%; top: -6%; width: 124%; }
+/* —— 12x 五小龙专属构图（转暗旧金，与红系明确区分） —— */
+.ho-circle { left: 50%; top: 56%; width: 118%; transform: translate(-50%, -50%); }
+.ho-emblem { left: 50%; top: 0; width: 42%; transform: translateX(-50%); }
+.ho-crown { left: 50%; top: -26px; width: 38%; transform: translateX(-50%) rotate(-3deg); }
+.ho-moon { left: -7%; top: -10%; width: 20%; }
 
-.hand-panel > *:not(.pressure-vignette) {
+.hand-omen[data-tier='1'] .ho-1 { opacity: 0.2; }
+.hand-omen[data-tier='2'] .ho-1 { opacity: 0.32; }
+.hand-omen[data-tier='2'] .ho-2 { opacity: 0.5; }
+.hand-omen[data-tier='3'] .ho-1 { opacity: 0.4; }
+.hand-omen[data-tier='3'] .ho-2 { opacity: 0.62; }
+.hand-omen[data-tier='3'] .ho-3 { opacity: 0.7; }
+/* 12x：红系元素全部退场，宗教构图登场（独立视觉语言） */
+.hand-omen[data-tier='5'] .ho { opacity: 0; }
+.hand-omen[data-tier='5'] .ho-circle { opacity: 0.3; }
+.hand-omen[data-tier='5'] .ho-emblem { opacity: 0.52; }
+.hand-omen[data-tier='5'] .ho-crown { opacity: 0.6; }
+.hand-omen[data-tier='5'] .ho-moon { opacity: 0.3; }
+
+/* —— 结算状态反馈（胜负释放恐怖） ——
+   胜利：危险装饰淡出、暖光恢复（一次性 1.6s，forwards）；
+   失败：血迹扩散 + 区域进一步暗化；
+   平局：法阵一闪后环境静止、去饱和。 */
+.settle-veil {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 2;
+  opacity: 0;
+}
+.settle-win {
+  background: radial-gradient(closest-side at 50% 46%, rgba(255, 252, 240, 0.6), transparent 74%);
+  animation: settle-restore 1.6s ease-out forwards;
+}
+@keyframes settle-restore {
+  0% { opacity: 0; }
+  30% { opacity: 1; }
+  100% { opacity: 0; }
+}
+.is-settled-win .hand-omen, .own-hand.is-settled-win .hand-omen { opacity: 0; transition: opacity 1.2s ease; }
+.is-settled-win .pressure-vignette, .own-hand.is-settled-win .pressure-vignette { opacity: 0.2 !important; transition: opacity 1.2s ease; }
+.settle-lose { animation: settle-blood 1.5s ease-out forwards; }
+@keyframes settle-blood {
+  0% { opacity: 0; transform: scale(1.25); }
+  45% { opacity: 0.9; }
+  100% { opacity: 0.55; transform: scale(1); }
+}
+.settle-push { animation: settle-still 1.6s ease-out forwards; }
+@keyframes settle-still {
+  0% { opacity: 0; }
+  35% { opacity: 0.42; }
+  100% { opacity: 0; }
+}
+.is-settled-push .hand-panel, .own-hand.is-settled-push { filter: saturate(0.6); transition: filter 1.2s ease; }
+
+/* 内容垫在暗角/阴影伪元素之上、局部危险装饰之上（PressureVignette/HandOmen 保持 z-0） */
+.hand-panel > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil) {
   position: relative;
   z-index: 1;
 }
@@ -672,7 +833,7 @@ button {
   transition: color 0.3s, border-color 0.3s, text-shadow 0.3s;
 }
 
-.mult-tier-0 { color: var(--text-dim); border-color: rgba(168, 152, 119, 0.35); }
+.mult-tier-0 { color: #a89877; border-color: rgba(168, 152, 119, 0.35); }
 .mult-tier-1 { color: #d9a08a; border-color: rgba(163, 38, 56, 0.5); }
 .mult-tier-2 { color: #e08a6a; border-color: var(--crimson); text-shadow: 0 0 10px rgba(212, 53, 42, 0.5); }
 .mult-tier-3 { color: #ff7b5e; border-color: var(--crimson-bright); text-shadow: 0 0 14px rgba(212, 53, 42, 0.8); }
@@ -707,17 +868,20 @@ button {
   background: rgba(0, 0, 0, 0.5);
 }
 
-.ribbon-stood { color: var(--text-dim); border-color: rgba(168, 152, 119, 0.45); }
-.ribbon-busted { color: #ff7b66; border-color: #b31212; text-shadow: 0 0 10px rgba(212, 53, 42, 0.7); }
+.ribbon-stand { color: #a89877; border-color: rgba(168, 152, 119, 0.45); }
+.ribbon-bust { color: #ff7b66; border-color: #b31212; text-shadow: 0 0 10px rgba(212, 53, 42, 0.7); }
+/* 爆牌但未停牌（仅本人可见）：与 BUST 终态同色系，弱化呈现并附"可停牌"提示 */
+.ribbon-bust.ribbon-standing { opacity: 0.85; border-style: dashed; }
+/* 爆牌但未停牌：印章弱化但仍为黑底亮字 */
 .ribbon-five_dragon {
-  color: #ffe9a8;
+  color: #6e5416;
   border-color: var(--gold);
-  text-shadow: 0 0 16px rgba(255, 216, 115, 0.9);
+  text-shadow: 0 0 10px rgba(180, 130, 30, 0.45);
   background: linear-gradient(180deg, rgba(96, 20, 12, 0.7), rgba(40, 6, 4, 0.7));
 }
 .ribbon-jack {
-  color: #fff6dd;
-  border-color: #ffe9a8;
+  color: #5c4812;
+  border-color: #6e5416;
   text-shadow: 0 0 16px rgba(255, 246, 221, 0.9);
 }
 
@@ -759,16 +923,16 @@ button {
   text-align: center;
 }
 
-.stamp-win { color: #ffd873; border-color: var(--gold-bright); text-shadow: 0 0 16px rgba(255, 216, 115, 0.9); }
-.stamp-lose { color: #e05a4e; border-color: #8a1210; text-shadow: 0 0 14px rgba(224, 90, 78, 0.7); }
-.stamp-push { color: #aebccb; border-color: rgba(174, 188, 203, 0.6); }
+.stamp-win { color: #8a6a1c; border-color: var(--gold-bright); text-shadow: 0 0 10px rgba(180, 130, 30, 0.45); }
+.stamp-lose { color: #8a2c22; border-color: #8a1210; text-shadow: none; }
+.stamp-push { color: #4a545e; border-color: rgba(74, 84, 94, 0.6); }
 .stamp-dragon {
-  color: #ffe9a8;
+  color: #6e5416;
   border-color: var(--gold-bright);
-  text-shadow: 0 0 20px rgba(255, 216, 115, 1);
+  text-shadow: 0 0 10px rgba(180, 130, 30, 0.5);
   box-shadow: 0 0 40px rgba(212, 53, 42, 0.5);
 }
-.stamp-jack { color: #fff6dd; border-color: #fff6dd; text-shadow: 0 0 22px rgba(255, 246, 221, 1); }
+.stamp-jack { color: #5c4812; border-color: #5c4812; text-shadow: 0 0 12px rgba(180, 130, 30, 0.5); }
 
 .selection-ring {
   position: absolute;
@@ -824,12 +988,12 @@ button {
   flex-shrink: 0;
 }
 
-.ticker-info { color: #bfae8a; }
-.ticker-good { color: #9fce8f; }
-.ticker-bad { color: #e07a6a; }
-.ticker-neutral { color: #9aa5b1; }
+.ticker-info { color: #6d5c3e; }
+.ticker-good { color: #3e7040; }
+.ticker-bad { color: #99342a; }
+.ticker-neutral { color: #5a646e; }
 .ticker-epic {
-  color: #ffd873;
+  color: #8a6a1c;
   text-shadow: 0 0 10px rgba(255, 216, 115, 0.55);
   font-weight: 700;
 }
@@ -838,7 +1002,7 @@ button {
   border: 1px solid var(--gold-faint);
   border-radius: 12px;
   background: var(--panel);
-  box-shadow: inset 0 0 30px rgba(0, 0, 0, 0.4);
+  box-shadow: inset 0 0 30px rgba(80, 60, 30, 0.16);
   min-height: 96px;
   display: flex;
 }
@@ -872,8 +1036,13 @@ button {
 }
 
 .sel-next {
-  color: #e08a6a;
+  color: #8a4426;
   margin-left: 10px;
+  font-weight: 400;
+}
+
+.sel-busted {
+  color: #a03228;
   font-weight: 400;
 }
 
@@ -992,9 +1161,9 @@ button {
   letter-spacing: 2px;
 }
 
-.settle-total.is-win { color: #ffd873; text-shadow: 0 0 18px rgba(255, 216, 115, 0.6); }
-.settle-total.is-lose { color: #e05a4e; text-shadow: 0 0 14px rgba(224, 90, 78, 0.5); }
-.settle-total.is-even { color: #aebccb; }
+.settle-total.is-win { color: #8a6a1c; text-shadow: 0 0 10px rgba(180, 130, 30, 0.4); }
+.settle-total.is-lose { color: #8a2c22; text-shadow: none; }
+.settle-total.is-even { color: #4a545e; }
 
 /* ---------- 倒计时 ---------- */
 
@@ -1036,7 +1205,7 @@ button {
 
 .countdown.is-urgent .ring-progress { stroke: #e05a4e; }
 .countdown.is-urgent .countdown-num {
-  color: #ff7b66;
+  color: #a03228;
   animation: urgent-blink 1s steps(2, start) infinite;
 }
 
@@ -1053,7 +1222,7 @@ button {
   z-index: 100;
   display: grid;
   place-items: center;
-  background: radial-gradient(800px 500px at 50% 40%, rgba(30, 10, 12, 0.88), rgba(4, 2, 2, 0.96));
+  background: radial-gradient(800px 500px at 50% 40%, rgba(58, 42, 22, 0.55), rgba(40, 30, 14, 0.72));
   backdrop-filter: blur(3px);
 }
 
@@ -1064,8 +1233,8 @@ button {
   text-align: center;
   border: 1px solid var(--panel-border);
   border-radius: 14px;
-  background: linear-gradient(180deg, rgba(30, 17, 16, 0.96), rgba(16, 9, 9, 0.96));
-  box-shadow: 0 0 70px rgba(0, 0, 0, 0.8), inset 0 0 50px rgba(0, 0, 0, 0.5);
+  background: linear-gradient(180deg, rgba(248, 241, 222, 0.97), rgba(238, 228, 202, 0.97));
+  box-shadow: 0 10px 40px rgba(60, 40, 16, 0.35), inset 0 0 50px rgba(120, 96, 56, 0.12);
 }
 
 .panel-ornament {
@@ -1130,8 +1299,8 @@ button {
   padding: 5px 8px;
   font-size: 13px;
   color: var(--text-dim);
-  background: rgba(0, 0, 0, 0.35);
-  border: 1px solid rgba(201, 164, 92, 0.2);
+  background: rgba(90, 70, 40, 0.08);
+  border: 1px solid rgba(110, 86, 46, 0.35);
   border-radius: 4px;
   cursor: pointer;
   transition: all 0.18s;
@@ -1143,9 +1312,9 @@ button {
 }
 
 .count-chip.is-active {
-  color: var(--gold-bright);
-  border-color: var(--gold);
-  background: rgba(201, 164, 92, 0.12);
+  color: #6e5416;
+  border-color: #a9802a;
+  background: rgba(201, 164, 92, 0.18);
   box-shadow: 0 0 10px rgba(201, 164, 92, 0.25);
 }
 
@@ -1213,9 +1382,9 @@ button {
   letter-spacing: 2px;
 }
 
-.settlement-banner.is-win .settle-amount { color: #ffd873; text-shadow: 0 0 24px rgba(255, 216, 115, 0.7); }
-.settlement-banner.is-lose .settle-amount { color: #e05a4e; text-shadow: 0 0 18px rgba(224, 90, 78, 0.55); }
-.settlement-banner.is-even .settle-amount { color: #aebccb; }
+.settlement-banner.is-win .settle-amount { color: #8a6a1c; text-shadow: 0 0 12px rgba(180, 130, 30, 0.45); }
+.settlement-banner.is-lose .settle-amount { color: #8a2c22; text-shadow: none; }
+.settlement-banner.is-even .settle-amount { color: #4a545e; }
 
 .settle-unit {
   font-size: 13px;

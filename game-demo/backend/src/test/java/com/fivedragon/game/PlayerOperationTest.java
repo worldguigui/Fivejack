@@ -113,13 +113,17 @@ class PlayerOperationTest {
         TestSupport.start(engine, 2);
         engine.playerHit("player-1", "hand-1");
 
-        assertEquals(HandStatus.BUST, TestSupport.hand(engine, "hand-1").status());
+        // 爆牌只标记内部牌型：操作状态保持 PLAYING（不自动结束、不向庄家泄露，§5.2）
+        assertTrue(TestSupport.hand(engine, "hand-1").isBusted());
+        assertEquals(HandStatus.PLAYING, TestSupport.hand(engine, "hand-1").status());
         // 爆牌不结算（§5.2）
         assertFalse(TestSupport.hand(engine, "hand-1").isSettled());
         assertTrue(TestSupport.of(engine.game().events(), HandSettled.class).isEmpty());
         // 余额未变
         assertEquals(5000, TestSupport.player(engine).balance());
-        // 不能继续抽
+        // 不能继续抽，但可以主动 STAND 结束操作
         assertThrows(GameRuleException.class, () -> engine.playerHit("player-1", "hand-1"));
+        engine.playerStand("player-1", "hand-1");
+        assertEquals(HandStatus.STAND, TestSupport.hand(engine, "hand-1").status());
     }
 }

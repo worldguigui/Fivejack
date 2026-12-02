@@ -17,17 +17,6 @@ export function tierOf(multiplier: number): number {
   return 0
 }
 
-/** 压迫层的粒子发射速率（每秒粒子数）；12x 五小龙用金色龙炬（dragon 特效承担）。 */
-export function emberRateForTier(tier: number): number {
-  switch (tier) {
-    case 1: return 0
-    case 2: return 4
-    case 3: return 10
-    case 4: return 16
-    default: return 0
-  }
-}
-
 /**
  * 他人手牌的公开危险层级：只按公开张数推导（§dev.md 6.4——其他玩家可以看到危险状态，
  * 但不能看到隐藏信息）。5 张对他人一律为"高风险"（tier 3），不区分爆牌(8x)与五小龙(12x)。

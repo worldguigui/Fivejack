@@ -51,9 +51,10 @@ import com.fivedragon.game.state.Rules;
  * 多局由应用层创建多个引擎实例管理。</p>
  *
  * <p>规则要点（GAME_DESIGN.md）：前两张全暗牌；玩家 Jack 固定 +400 且发牌后立即结算；
- * 爆牌只标记不结算不公开；五小龙 12x 自动停牌等待庄家倍率；
- * 结算金额 = 底注×玩家倍率×庄家倍率，双向转移；第四轮庄家揭双暗牌、
- * 可对已结束操作的手牌主动提前比点（当场揭暗牌并锁定）。</p>
+ * 爆牌只标记内部牌型、不结束操作、不结算不公开（五张爆牌抽满自动结束）；
+ * 五小龙 12x 抽满自动结束等待庄家倍率；
+ * 结算金额 = 底注×玩家倍率×庄家倍率，双向转移；庄家爆牌时未比点手牌统一玩家获胜；
+ * 第四轮庄家揭双暗牌、可对已结束操作的手牌主动提前比点（当场揭暗牌并锁定）。</p>
  */
 public final class GameEngine {
 
@@ -267,6 +268,11 @@ public final class GameEngine {
     public List<GameEvent> playerHit(String playerId, String handId) {
         Player player = findPlayer(playerId);
         Hand hand = requirePlayingHand(player, handId);
+        if (hand.isBusted()) {
+            // 已爆牌的手牌不能再抽（§5.2-4）；错误只回给请求者本人（拥有者自知爆牌，不构成泄露）。
+            throw new GameRuleException(GameRuleException.HAND_NOT_ACTIVE,
+                    "手牌 " + handId + " 已爆牌，不能再抽牌，只能停牌");
+        }
         clearSinceMark();
 
         Card card = drawCard();
@@ -280,11 +286,16 @@ public final class GameEngine {
 
         int points = hand.totalPoints(rules);
         if (rules.isBust(points)) {
-            // 爆牌：只标记、不结算、不公开。倍率保留（5 张爆 8x）。
-            hand.setStatus(HandStatus.BUST);
+            // 爆牌：只标记内部真实牌型、不结算、不公开、不改变操作状态（§5.2）——
+            // 手牌保持 PLAYING，庄家不能从状态流转推断爆牌；玩家仍可主动 STAND 结束。
+            hand.markBusted();
             game.appendEvent(new HandBusted(hand.id(), points));
+            if (hand.cardCount() >= rules.fiveDragonCardCount()) {
+                // 五张爆牌：抽满自动结束操作，记录为爆牌结束状态（可比点）。
+                hand.setStatus(HandStatus.BUST);
+            }
         } else if (hand.cardCount() >= rules.fiveDragonCardCount()) {
-            // 五小龙：12x、自动停牌；不立即结算，等待庄家倍率确定。
+            // 五小龙：12x、抽满自动结束操作；不立即结算，等待庄家倍率确定。
             hand.setStatus(HandStatus.FIVE_DRAGON);
             game.appendEvent(new FiveDragonFormed(hand.id(), hand.multiplier(), points));
         }
@@ -531,9 +542,17 @@ public final class GameEngine {
         game.appendEvent(new CardDealt(hand.id(), hand.ownerId(), card, faceUp));
     }
 
-    /** 第四轮结束：以庄家当前状态与倍率结算所有未结算牌组，并进入 SETTLED。 */
+    /**
+     * 第四轮结束：按庄家的最终状态选择结算路径，结算所有未结算牌组并进入 SETTLED。
+     *
+     * <p>两条路径严格区分（§9.4）：庄家停牌/五小龙 → 正式比点；
+     * 庄家爆牌 → 未比点手牌统一按玩家获胜结算（不用内部爆牌状态判平局）。
+     * 已结算（Jack / 提前比点）的手牌由 {@code isSettled} 跳过，天然幂等、不会重复支付。</p>
+     */
     private void finishRound() {
-        List<HandSettlement> settlements = settlementCalculator.settle(game);
+        List<HandSettlement> settlements = game.dealer().isBusted()
+                ? settlementCalculator.settleDealerBust(game)
+                : settlementCalculator.settle(game);
         for (HandSettlement settlement : settlements) {
             Hand hand = findHandById(settlement.handId());
             applySettlement(hand, settlement);

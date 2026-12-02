@@ -21,7 +21,8 @@ import com.fivedragon.game.state.GamePhase;
 
 /**
  * 比点与结算规则（§7/§8）：结算金额 = 100×玩家倍率×庄家倍率，双向转移；
- * 爆牌最低、双方爆平局；同点牌少者胜、同点同张平局；五小龙层级；Jack 固定 400。
+ * 正式比点时爆牌最低；庄家爆牌时未比点手牌统一玩家获胜（§9.4）；
+ * 同点牌少者胜、同点同张平局；五小龙层级；Jack 固定 400。
  */
 class SettlementTest {
 
@@ -125,8 +126,10 @@ class SettlementTest {
     }
 
     @Test
-    void bothBustIsPush() {
-        // h1：10♥9♦ + 8♣ = 27 爆（2x）；h2：2♥3♦（1x）；庄：9♠8♦ + 10♠ = 27 爆（2x）
+    void dealerBustPaysUnrevealedBustedHandAsWin() {
+        // h1：10♥9♦ + 8♣ = 27 爆（2x，未比点）；h2：2♥3♦（1x）；庄：9♠8♦ + 10♠ = 27 爆（2x）
+        // 庄家爆牌时，尚未正式比点的 h1 即使内部已爆也按玩家获胜结算（§9.4 庄家爆牌），
+        // 不判"双方爆牌平局"——玩家暗牌未被揭示前，爆牌不是可用于比点的公开结果。
         GameEngine engine = TestSupport.engine(dealerHitsUntil(3),
                 c(Suit.SPADES, Rank.NINE),
                 c(Suit.HEARTS, Rank.TEN),
@@ -137,23 +140,24 @@ class SettlementTest {
                 c(Suit.CLUBS, Rank.EIGHT),
                 c(Suit.SPADES, Rank.TEN));
         TestSupport.start(engine, 2);
-        engine.playerHit("player-1", "hand-1"); // h1 爆
+        engine.playerHit("player-1", "hand-1"); // h1 爆（仍 PLAYING）
+        engine.playerStand("player-1", "hand-1"); // 玩家主动停牌（未比点，暗牌未揭示）
         engine.playerStand("player-1", "hand-2");
 
         var events = playDealerTurn(engine);
 
         HandSettled h1 = settledOf(events, "hand-1");
-        assertEquals(HandOutcome.PUSH, h1.outcome()); // 双方爆牌平局
-        assertEquals(0, h1.amount());
-        assertEquals(0, h1.playerDelta());
+        assertEquals(HandOutcome.WIN, h1.outcome()); // 庄家爆牌 → 未比点手牌获胜
+        assertEquals(400, h1.amount()); // 100×2×2（庄家 3 张爆 → 2x）
+        assertEquals(400, h1.playerDelta());
 
         HandSettled h2 = settledOf(events, "hand-2");
         assertEquals(HandOutcome.WIN, h2.outcome()); // 普通未爆胜庄家爆牌
-        assertEquals(200, h2.amount()); // 100×1×2（庄家 3 张爆 → 2x）
+        assertEquals(200, h2.amount()); // 100×1×2
         assertEquals(2, h2.dealerMultiplier());
 
-        assertEquals(5200, TestSupport.player(engine).balance()); // 5000 +200
-        assertEquals(-200, engine.game().dealerDelta());
+        assertEquals(5600, TestSupport.player(engine).balance()); // 5000 +400 +200
+        assertEquals(-600, engine.game().dealerDelta());
     }
 
     @Test

@@ -278,19 +278,27 @@ class RoomServiceTest {
     void humanDealerCompareAction() throws InterruptedException {
         RoomView created = service.createRoom(user("u4"), true, 2);
         service.joinRoom(user("u3"), created.roomId(), TableConfig.SeatRole.DEALER, 0);
+        // 随机牌序可能把某组发成 Jack（开局即结算退出操作）；重开直到两组均为普通手牌，
+        // 保证"第三轮提前比点"发生在庄家暗牌揭示之前（任一组 Jack 会导致提前进入庄家回合）
         service.startRound(user("u4"));
+        for (int i = 0; i < 10 && service.roomOf("u4").engine().game().allHands().stream()
+                .filter(h -> h.ownerId().equals("u4"))
+                .anyMatch(Hand::isDecided); i++) {
+            finishHumanDealer("u3");
+            service.startRound(user("u4"));
+        }
 
-        // 第三轮即可比点：玩家先停牌一组，庄家未揭自己的暗牌就直接比点
+        // 第三轮即可比点：玩家先停牌一组（排除开局即 Jack 的手牌），庄家未揭自己的暗牌就直接比点
         Game game = service.roomOf("u4").engine().game();
-        service.action(user("u4"), game.allHands().stream()
-                .filter(h -> h.ownerId().equals("u4")).findFirst().orElseThrow().id(), "STAND");
+        String firstHand = game.allHands().stream()
+                .filter(h -> h.ownerId().equals("u4") && !h.isDecided())
+                .findFirst().orElseThrow().id();
+        service.action(user("u4"), firstHand, "STAND");
 
         // 非庄家调用比点拒绝
         assertThrows(GameRuleException.class,
                 () -> service.dealerCompare(user("u4"), "hand-u4-1"));
 
-        String firstHand = game.allHands().stream()
-                .filter(h -> h.ownerId().equals("u4")).findFirst().orElseThrow().id();
         service.dealerCompare(user("u3"), firstHand);
         assertThrows(GameRuleException.class,
                 () -> service.dealerCompare(user("u3"), firstHand)); // 重复比点拒绝

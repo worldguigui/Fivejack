@@ -4,6 +4,8 @@ import { registerAnchor } from '../effects/anchors'
 import { tierOf } from '../game/pressure'
 import { PressureVignette } from './pressure/PressureVignette'
 import { MultiplierBadge } from './pressure/MultiplierBadge'
+import { HandOmen } from './pressure/HandOmen'
+import { SettleVeil } from './pressure/SettleVeil'
 import { useGameStore } from '../game/store'
 import type { HandDisplay, HandSettlementView } from '../game/types'
 
@@ -62,8 +64,12 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
 
   const tier = tierOf(hand.multiplier)
   const selected = selectedId === hand.id
+  // 爆牌但未停牌的手牌仍可选择（只能 STAND）；抽满五张的爆牌为 BUST 终态，不可再操作
   const selectable = hand.status === 'PLAYING' && phase === 'OPERATION'
   const stamp = hand.result ? resultStamp(hand.result) : null
+  const ribbonStatus = hand.status !== 'PLAYING' || hand.busted
+    ? (hand.status === 'PLAYING' ? 'BUST' : hand.status)
+    : null
 
   return (
     <motion.article
@@ -72,9 +78,10 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
         'hand-panel',
         `pressure-${tier}`,
         selected ? 'is-selected' : '',
-        hand.status === 'BUST' ? 'is-busted' : '',
+        hand.status === 'BUST' || hand.busted ? 'is-busted' : '',
         hand.status === 'FIVE_DRAGON' || hand.status === 'JACK' ? 'is-special' : '',
         selectable ? 'is-selectable' : '',
+        hand.result ? `is-settled-${hand.result.outcome.toLowerCase()}` : '',
       ]
         .filter(Boolean)
         .join(' ')}
@@ -83,6 +90,10 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
     >
       {/* 倍率压迫暗角（层级越高越强，只影响本组区域；统一视觉组件） */}
       <PressureVignette />
+      {/* 局部危险装饰：血丝/血红眼睛/荆棘/圣辉随倍率逐级显现（上层，单机与联机共用） */}
+      <HandOmen tier={tier} />
+      {/* 结算状态层：胜负反馈（胜利恢复/失败血迹/平局法阵停滞） */}
+      {hand.result && <SettleVeil outcome={hand.result.outcome} />}
 
       <header className="hand-header">
         <span className="hand-name">第 {index + 1} 组</span>
@@ -117,16 +128,16 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
 
       <footer className="hand-footer">
         <AnimatePresence>
-          {hand.status !== 'PLAYING' && (
+          {ribbonStatus && (
             <motion.span
-              key={hand.status}
-              className={`status-ribbon ribbon-${hand.status.toLowerCase()}`}
+              key={ribbonStatus}
+              className={`status-ribbon ribbon-${ribbonStatus.toLowerCase()}${hand.status === 'PLAYING' ? ' ribbon-standing' : ''}`}
               initial={{ scale: 1.8, opacity: 0, rotate: -8 }}
               animate={{ scale: 1, opacity: 1, rotate: -4 }}
               exit={{ opacity: 0 }}
               transition={{ type: 'spring', stiffness: 240, damping: 13 }}
             >
-              {STATUS_LABELS[hand.status] ?? hand.status}
+              {hand.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_LABELS[hand.status] ?? hand.status)}
             </motion.span>
           )}
         </AnimatePresence>

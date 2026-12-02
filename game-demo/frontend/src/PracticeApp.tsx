@@ -14,6 +14,7 @@ import { useGameStore } from './game/store'
 import { api } from './api/client'
 import { useOnlineStore } from './online/store'
 import { AmbientPressure } from './components/pressure/AmbientPressure'
+import { TableBackdrop } from './components/backdrop/TableBackdrop'
 import { ambientLevel } from './game/pressure'
 
 /**
@@ -136,6 +137,8 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
 
   return (
     <div className={`app${shaking ? ' is-shaking' : ''}`}>
+      {/* 牌桌背景（四层：材质/血迹/宗教装饰/烟雾；单人联机共用，随全局压迫等级变化） */}
+      <TableBackdrop ambient={ambient} seed={view?.gameId ?? 'practice'} />
       <EffectsCanvas />
       <AmbientPressure level={ambient} />
       <button className="btn-ghost practice-back" disabled={exiting} onClick={() => void exitPractice()}>← 返回大厅</button>

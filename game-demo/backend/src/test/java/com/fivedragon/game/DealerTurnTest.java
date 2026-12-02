@@ -193,7 +193,9 @@ class DealerTurnTest {
                 c(Suit.CLUBS, Rank.ACE));
         TestSupport.start(engine, 3);
         engine.playerStand("player-1", "hand-1");
-        engine.playerHit("player-1", "hand-2"); // h2 爆牌（30）
+        engine.playerHit("player-1", "hand-2"); // h2 爆牌（30）：操作状态保持 PLAYING（§5.2）
+        assertEquals(HandStatus.PLAYING, TestSupport.hand(engine, "hand-2").status());
+        engine.playerStand("player-1", "hand-2"); // 玩家主动停牌后进入待比点
         engine.playerStand("player-1", "hand-3");
         assertEquals(GamePhase.DEALER_TURN, engine.game().phase());
 

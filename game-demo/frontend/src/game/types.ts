@@ -31,8 +31,10 @@ export interface HandView {
   visiblePoints: number
   /** 倍率；他人 5 张未结算手牌为 null（避免泄露爆牌/五小龙）。 */
   multiplier: number | null
-  /** 已按观察者权限脱敏的状态。 */
+  /** 已按观察者权限脱敏的操作状态（爆牌但未停牌时保持 PLAYING，凭 busted 标记禁用抽牌）。 */
   status: HandStatus
+  /** 内部爆牌标记：仅自己与已结算手牌可见；他人未结算手牌为 null（缺省即不可推断）。 */
+  busted: boolean | null
   settled: boolean
   result: HandSettlementView | null
 }
@@ -141,6 +143,8 @@ export interface HandDisplay {
   points: number
   multiplier: number
   status: HandStatus
+  /** 本人已爆牌（操作状态仍可为 PLAYING：只能停牌，不能继续抽牌）。 */
+  busted: boolean
   settled: boolean
   result: HandSettlementView | null
   /** 倍率徽章爆闪 key（动画触发用）。 */

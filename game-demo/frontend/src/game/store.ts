@@ -97,6 +97,7 @@ function displayFromView(view: GameView): DisplayState {
       points: h.visiblePoints,
       multiplier: h.multiplier ?? 0,
       status: h.status,
+      busted: h.busted ?? false,
       settled: h.settled,
       result: h.result,
       fxSeq: 0,
@@ -121,6 +122,7 @@ function blankDisplay(view: GameView, balance: number = STARTING_BALANCE): Displ
       points: 0,
       multiplier: 1,
       status: 'PLAYING',
+      busted: false,
       settled: false,
       result: null,
       fxSeq: 0,
@@ -313,13 +315,17 @@ export const useGameStore = create<StoreState>((set, get) => {
         break
 
       case 'HandBusted': {
+        // 爆牌只标记内部牌型：操作状态保持 PLAYING（§5.2），仅五张爆牌抽满自动结束为 BUST。
         updateHand(ev.handId, (h) => {
-          h.status = 'BUST'
+          h.busted = true
+          if (h.cards.length >= (get().view?.rules.fiveDragonCardCount ?? 5)) {
+            h.status = 'BUST'
+          }
         })
         AudioManager.play('bust')
         fxBus.emit({ effect: 'bust', anchorId: ev.handId, intensity: 0.7 })
-        // 爆牌≠结算：仅停止抽牌，胜负待庄家比点确认（§5.2）
-        get().pushTicker(`${ev.handId} 爆牌（${ev.points} 点）！停止抽牌，等待比点`, 'bad')
+        // 爆牌≠结算：停止抽牌、可停牌，胜负待庄家比点确认（§5.2）
+        get().pushTicker(`${ev.handId} 爆牌（${ev.points} 点）！停止抽牌，可停牌等待比点`, 'bad')
         break
       }
 
@@ -380,7 +386,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('dealerBust')
         fxBus.emit({ effect: 'dealerbust', anchorId: 'dealer', intensity: 1 })
-        get().pushTicker(`庄家爆牌（${ev.total} 点）！未爆牌组获胜、爆牌组平局`, 'good')
+        get().pushTicker(`庄家爆牌（${ev.total} 点）！所有未比点手牌获胜`, 'good')
         break
 
       case 'DealerFiveDragon':
@@ -597,7 +603,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       const { display, selectedId, busy, view } = get()
       if (!display || !selectedId || busy) return
       const hand = display.hands.find((h) => h.id === selectedId)
-      if (!hand || hand.status !== 'PLAYING' || view?.phase !== 'OPERATION') return
+      // 已爆牌的手牌不能再抽（§5.2-4），只能停牌
+      if (!hand || hand.status !== 'PLAYING' || hand.busted || view?.phase !== 'OPERATION') return
       try {
         const view2 = await api.action(selectedId, 'HIT')
         set({ view: view2 })

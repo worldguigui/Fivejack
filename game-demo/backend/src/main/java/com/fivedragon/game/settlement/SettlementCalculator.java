@@ -15,12 +15,22 @@ import com.fivedragon.game.state.Rules;
  * <p>本类只做纯计算，不做任何状态修改、不发事件；由引擎统一落账并产生事件。
  * 已结算（Jack / 提前比点）的牌组会被跳过，保证不重复结算。</p>
  *
- * <p>规则要点：</p>
+ * <p>三条结算路径严格区分（§9.4，由引擎按庄家最终状态选择）：</p>
+ * <ul>
+ *   <li><b>玩家主动/庄家提前比点</b>（{@link #compareEarly}）：揭开暗牌后的正式比点，
+ *       按完整牌型比较；</li>
+ *   <li><b>庄家停牌/五小龙后的终局比点</b>（{@link #settle}）：对未结算手牌逐一正式比点；</li>
+ *   <li><b>庄家爆牌终局结算</b>（{@link #settleDealerBust}）：庄家爆牌时所有尚未正式比点的
+ *       手牌一律按玩家获胜结算——不读取玩家内部爆牌状态、不判双方爆牌平局
+ *       （玩家暗牌未被揭示前，其爆牌不是可用于比点的公开结果）。</li>
+ * </ul>
+ *
+ * <p>正式比点规则要点：</p>
  * <ul>
  *   <li>玩家 Jack：固定 +400，不乘庄家倍率，不参与普通比点；</li>
  *   <li>庄家 Jack：以 21 点参与正常比较；</li>
  *   <li>五小龙：12x，走普通比点（胜普通未爆牌与爆牌、五龙对五龙平局）；</li>
- *   <li>爆牌：比点最低；双方爆牌平局；爆牌保留倍率（5 张爆 8x）参与公式；</li>
+ *   <li>爆牌：比点最低；双方爆牌平局（仅适用于已正式揭牌进入比点的场合）；爆牌保留倍率参与公式；</li>
  *   <li>普通比点：点数大者胜；点数相同牌少者胜；均同平局。</li>
  * </ul>
  */
@@ -34,7 +44,7 @@ public final class SettlementCalculator {
         this.payoutPolicy = payoutPolicy;
     }
 
-    /** 对一局中所有未结算的手牌进行终局结算（庄家停牌/爆牌/五小龙后调用）。 */
+    /** 庄家停牌/五小龙后的终局结算：对一局中所有未结算的手牌逐一正式比点。 */
     public List<HandSettlement> settle(Game game) {
         List<HandSettlement> results = new ArrayList<>();
         for (Hand hand : game.allHands()) {
@@ -46,9 +56,41 @@ public final class SettlementCalculator {
         return results;
     }
 
-    /** 对单组手牌立即比点（第四轮庄家提前比点：揭玩家暗牌并当场锁定）。 */
+    /**
+     * 庄家爆牌终局结算（§9.4 庄家爆牌）：所有尚未正式比点、尚未结算的手牌统一按玩家获胜处理。
+     *
+     * <p>无论手牌内部是普通未爆牌、已爆牌未被揭示、还是五小龙，只要未完成正式比点，
+     * 就按"庄家爆牌、玩家获胜"结算：金额 = 底注×玩家倍率×庄家爆牌时的最终倍率。
+     * 已提前比点结算的手牌（含 Jack）由 {@code isSettled} 跳过，保持原结果、不重复支付。</p>
+     */
+    public List<HandSettlement> settleDealerBust(Game game) {
+        List<HandSettlement> results = new ArrayList<>();
+        Hand dealerHand = game.dealer().hand();
+        int dealerMultiplier = dealerHand.multiplier();
+        String note = "庄家爆牌（" + dealerHand.totalPoints(rules) + " 点，"
+                + dealerHand.cardCount() + " 张 ×" + dealerMultiplier
+                + "），未比点手牌按玩家获胜结算";
+        for (Hand hand : game.allHands()) {
+            if (hand.isSettled()) {
+                continue;
+            }
+            long amount = payoutPolicy.amount(rules, hand.multiplier(), dealerMultiplier);
+            results.add(new HandSettlement(hand.id(), HandOutcome.WIN, hand.multiplier(),
+                    dealerMultiplier, amount, amount, -amount, false, note));
+        }
+        return results;
+    }
+
+    /**
+     * 正式比点（庄家提前比点：揭玩家暗牌并当场锁定）。
+     * 与终局比点共用 {@link #compare} 的比较规则，但结算记录按 §9.4 标记 earlyComparison=true。
+     */
     public HandSettlement compareEarly(Hand hand, Dealer dealer) {
-        return compare(hand, dealer);
+        HandSettlement settlement = compare(hand, dealer);
+        return new HandSettlement(settlement.handId(), settlement.outcome(),
+                settlement.playerMultiplier(), settlement.dealerMultiplier(),
+                settlement.amount(), settlement.playerDelta(), settlement.dealerDelta(),
+                true, settlement.note());
     }
 
     private HandSettlement compare(Hand hand, Dealer dealer) {

@@ -20,6 +20,9 @@ export default function ActionBar() {
 
   const hand = display.hands.find((h) => h.id === selectedId)
   const canOperate = view.phase === 'OPERATION' && hand?.status === 'PLAYING' && !busy
+  // 爆牌后只能停牌（§5.2-4）：HIT 被禁用、STAND 保持可用
+  const canHit = canOperate && !hand?.busted
+  const canStand = canOperate
   const activeCount = display.hands.filter((h) => h.status === 'PLAYING').length
 
   const totalNet = display.hands.reduce((sum, h) => sum + (h.result?.playerDelta ?? 0), 0)
@@ -40,9 +43,15 @@ export default function ActionBar() {
                 <>
                   <span className="sel-name">正在操作：第 {display.hands.indexOf(hand) + 1} 组</span>
                   <span className="sel-detail">
-                    {hand.points} 点 · 当前倍率 ×{hand.multiplier}
-                    {hand.status === 'PLAYING' && (
-                      <b className="sel-next">抽牌后 ×{nextMultiplier(hand.cards.length)}</b>
+                    {hand.busted ? (
+                      <b className="sel-busted">已爆牌：只能停牌，等待比点</b>
+                    ) : (
+                      <>
+                        {hand.points} 点 · 当前倍率 ×{hand.multiplier}
+                        {hand.status === 'PLAYING' && (
+                          <b className="sel-next">抽牌后 ×{nextMultiplier(hand.cards.length)}</b>
+                        )}
+                      </>
                     )}
                   </span>
                 </>
@@ -54,7 +63,7 @@ export default function ActionBar() {
             <div className="action-buttons">
               <button
                 className="btn btn-hit"
-                disabled={!canOperate}
+                disabled={!canHit}
                 onClick={() => void hit()}
                 title="抽牌：倍率按张数提升（快捷键 H）"
               >
@@ -62,7 +71,7 @@ export default function ActionBar() {
               </button>
               <button
                 className="btn btn-stand"
-                disabled={!canOperate}
+                disabled={!canStand}
                 onClick={() => void stand()}
                 title="停牌：结束该组操作，进入待比点（快捷键 S）"
               >

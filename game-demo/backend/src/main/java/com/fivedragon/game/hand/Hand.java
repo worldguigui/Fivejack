@@ -22,6 +22,8 @@ public final class Hand {
 
     private int multiplier = 1;
     private HandStatus status = HandStatus.PLAYING;
+    /** 内部真实牌型：所有合法点数组合均超过 21（§5.1）。只在比点/结算口径使用，不进入操作状态、不对外公开。 */
+    private boolean busted = false;
     private boolean settled = false;
     private HandSettlement settlement;
 
@@ -93,6 +95,20 @@ public final class Hand {
 
     public void setStatus(HandStatus status) {
         this.status = status;
+    }
+
+    /**
+     * 内部真实牌型：标记该组已爆牌（§5.1）。
+     * 爆牌不改变 {@link HandStatus}（操作状态保持 PLAYING，玩家仍可 STAND），
+     * 也不对庄家公开——庄家在比点揭暗牌前不得获知本标记。
+     */
+    public void markBusted() {
+        this.busted = true;
+    }
+
+    /** 该组是否已爆牌（内部真实牌型状态；仅拥有者本人与结算口径可见）。 */
+    public boolean isBusted() {
+        return busted;
     }
 
     /** 该组是否已经结束操作（不可再 HIT/STAND）。 */

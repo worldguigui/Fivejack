@@ -209,12 +209,17 @@ public final class GameViewFactory {
                 : hand.faceUpPoints(game.rules());
 
         // 状态脱敏：他人未结算手牌的 BUST/FIVE_DRAGON 一律显示为 STAND（不泄露 ≤21 与爆牌）。
+        // 爆牌但未停牌的手牌保持 PLAYING——操作状态流转本身不得泄露内部爆牌（§6.2）。
         HandStatus status = hand.status();
         if (!canSeeAll && status == HandStatus.BUST) {
             status = HandStatus.STAND;
         } else if (!canSeeAll && status == HandStatus.FIVE_DRAGON) {
             status = HandStatus.STAND;
         }
+
+        // 爆牌脱敏：内部爆牌标记只有拥有者与已结算（公开）视图可见；
+        // 他人的未结算手牌必须为 null（true/false 都会泄露爆牌与否）。
+        Boolean busted = canSeeAll ? Boolean.valueOf(hand.isBusted()) : null;
 
         // 倍率脱敏：5 张未结算手牌的 8x/12x 区分爆牌与五小龙，非拥有者隐藏。
         Integer multiplier = hand.multiplier();
@@ -227,7 +232,7 @@ public final class GameViewFactory {
                 hand.settlement().dealerMultiplier(), hand.settlement().amount(),
                 hand.settlement().playerDelta(), hand.settlement().earlyComparison(),
                 hand.settlement().note());
-        return new HandView(hand.id(), cards, visiblePoints, multiplier, status,
+        return new HandView(hand.id(), cards, visiblePoints, multiplier, status, busted,
                 hand.isSettled(), result);
     }
 

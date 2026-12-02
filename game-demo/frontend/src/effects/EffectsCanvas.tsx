@@ -2,8 +2,6 @@ import { useEffect, useRef } from 'react'
 import { Application, Container, Sprite, Texture } from 'pixi.js'
 import { fxBus, type FxRequest } from './fxBus'
 import { getAnchorRect, type AnchorRect } from './anchors'
-import { emberRateForTier, tierOf } from '../game/pressure'
-import { useGameStore } from '../game/store'
 
 /**
  * 全屏特效层（PixiJS）：
@@ -27,7 +25,7 @@ interface Particle {
   swayPhase: number
 }
 
-const DRAGON_COLORS = [0xffc857, 0xd4352a, 0x3fae6a, 0x8a5cd6, 0x3d7dd8]
+const DRAGON_COLORS = [0xd8b05e, 0xa3442e, 0xe6cd8e, 0x7a2a1c, 0xc9a45c]
 
 function makeGlowTexture(): Texture {
   const size = 96
@@ -82,11 +80,6 @@ function makeSmokeTexture(): Texture {
   return Texture.from(canvas)
 }
 
-interface EmberSource {
-  tier: number
-  accumulator: number
-}
-
 export default function EffectsCanvas() {
   const hostRef = useRef<HTMLDivElement>(null)
 
@@ -119,8 +112,6 @@ export default function EffectsCanvas() {
         const smokeTex = makeSmokeTexture()
         const particles: Particle[] = []
         const MAX_PARTICLES = 700
-
-        const emberSources = new Map<string, EmberSource>()
 
         function spawn(opts: {
           x: number
@@ -209,38 +200,23 @@ export default function EffectsCanvas() {
               break
             }
             case 'win': {
-              // 金色光线扩散
-              spawn({ x, y, vx: 0, vy: 0, life: 0.9, tint: 0xffd873, blend: 'add', tex: 'ring', scale: 0.2, endScale: 3.2, alpha: 0.9 })
-              spawn({ x, y, vx: 0, vy: 0, life: 1.2, tint: 0xffefc0, blend: 'add', tex: 'ring', scale: 0.1, endScale: 4.4, alpha: 0.5 })
-              const n = 70
+              // 胜利：环境回暖——柔和的纸色光尘自手牌升起 + 一圈淡金光环缓缓展开（克制、无震屏）
+              spawn({ x, y, vx: 0, vy: 0, life: 1.0, tint: 0xe8d9a8, blend: 'add', tex: 'ring', scale: 0.25, endScale: 2.6, alpha: 0.32 })
+              const n = 26
               for (let i = 0; i < n; i++) {
-                const angle = Math.random() * Math.PI * 2
-                const speed = 90 + Math.random() * 260
-                const gold = Math.random() < 0.7
                 spawn({
-                  x, y,
-                  vx: Math.cos(angle) * speed,
-                  vy: Math.sin(angle) * speed - 60,
-                  life: 0.8 + Math.random() * 0.8,
-                  gravity: 120,
-                  tint: gold ? 0xffc857 : 0xff8a3d,
+                  x: x + (Math.random() - 0.5) * (rect?.w ?? 120) * 0.9,
+                  y: y + (Math.random() - 0.2) * (rect?.h ?? 100) * 0.5,
+                  vx: (Math.random() - 0.5) * 18,
+                  vy: -26 - Math.random() * 44,
+                  life: 1.1 + Math.random() * 0.9,
+                  gravity: -12,
+                  tint: Math.random() < 0.6 ? 0xd8c48e : 0xb99e5c,
                   blend: 'add',
-                  scale: 0.14 + Math.random() * 0.22,
-                  shrink: 0.45, alpha: 0.95, sway: 14,
+                  scale: 0.12 + Math.random() * 0.16,
+                  shrink: 0.4, alpha: 0.6, sway: 10,
                 })
               }
-              // 上升光尘
-              for (let i = 0; i < 16; i++) {
-                spawn({
-                  x: x + (Math.random() - 0.5) * (rect?.w ?? 120),
-                  y: y + Math.random() * (rect?.h ?? 100) * 0.5,
-                  vx: (Math.random() - 0.5) * 20,
-                  vy: -30 - Math.random() * 60,
-                  life: 1.2 + Math.random() * 0.8,
-                  tint: 0xffe9a8, blend: 'add', scale: 0.2, shrink: 0.25, alpha: 0.6,
-                })
-              }
-              window.dispatchEvent(new CustomEvent('fd-shake', { detail: { power: 3 } }))
               break
             }
             case 'lose': {
@@ -426,79 +402,13 @@ export default function EffectsCanvas() {
 
         const unsubscribeFx = fxBus.subscribe(playFx)
 
-        // ---------------- 倍率压迫：持续余烬 ----------------
-
-        function syncEmberSources() {
-          const display = useGameStore.getState().display
-          if (!display) {
-            emberSources.clear()
-            return
-          }
-          const seen = new Set<string>()
-          for (const hand of display.hands) {
-            const tier = tierOf(hand.multiplier)
-            seen.add(hand.id)
-            const prev = emberSources.get(hand.id)
-            if (!prev) {
-              emberSources.set(hand.id, { tier, accumulator: 0 })
-            } else {
-              prev.tier = tier
-            }
-          }
-          for (const key of [...emberSources.keys()]) {
-            if (!seen.has(key)) emberSources.delete(key)
-          }
-        }
-
-        const unsubscribeStore = useGameStore.subscribe(syncEmberSources)
-        syncEmberSources()
-
-        // ---------------- 主循环 ----------------
+        // ---------------- 主循环（仅事件粒子；持续氛围由 CSS 烟雾/装饰层承担） ----------------
 
         let last = performance.now()
         const tick = () => {
           const now = performance.now()
           const dt = Math.min(0.05, (now - last) / 1000)
           last = now
-
-          // 持续余烬生成
-          for (const [id, src] of emberSources) {
-            if (src.tier < 2) continue
-            const rect = getAnchorRect(id)
-            if (!rect) continue
-            src.accumulator += emberRateForTier(src.tier) * dt
-            while (src.accumulator >= 1) {
-              src.accumulator -= 1
-              const hot = src.tier >= 4
-              spawn({
-                x: rect.x + Math.random() * rect.w,
-                y: rect.y + rect.h * (0.45 + Math.random() * 0.5),
-                vx: (Math.random() - 0.5) * 16,
-                vy: -26 - Math.random() * 55,
-                life: 1.0 + Math.random() * 0.9,
-                gravity: -14,
-                tint: hot ? (Math.random() < 0.5 ? 0xd4352a : 0x8a1010) : 0x9b2a1a,
-                blend: 'add',
-                scale: 0.1 + Math.random() * 0.14,
-                shrink: 0.35,
-                alpha: 0.4 + Math.random() * 0.35,
-                sway: 16 + src.tier * 5,
-              })
-              // 高层级伴随黑烟
-              if (src.tier >= 3 && Math.random() < 0.25) {
-                spawn({
-                  x: rect.x + Math.random() * rect.w,
-                  y: rect.y + rect.h * 0.6,
-                  vx: (Math.random() - 0.5) * 12,
-                  vy: -14 - Math.random() * 20,
-                  life: 1.6 + Math.random(),
-                  tint: 0x0d0202, blend: 'normal', tex: 'smoke',
-                  scale: 0.7 + Math.random() * 0.7, shrink: -0.18,
-                  alpha: 0.28,
-                })
-              }
-            }
-          }
 
           // 粒子更新
           for (let i = particles.length - 1; i >= 0; i--) {
@@ -529,7 +439,6 @@ export default function EffectsCanvas() {
         cleanup = () => {
           app.ticker.remove(tick)
           unsubscribeFx()
-          unsubscribeStore()
           for (const p of particles) p.sprite.destroy()
           particles.length = 0
           void app.destroy(true, { children: true })

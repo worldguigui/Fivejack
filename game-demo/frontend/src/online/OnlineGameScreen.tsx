@@ -7,6 +7,9 @@ import { tierOf, tierForKnownCards, ambientLevel, type RiskHand } from '../game/
 import { AmbientPressure } from '../components/pressure/AmbientPressure'
 import { PressureVignette } from '../components/pressure/PressureVignette'
 import { MultiplierBadge } from '../components/pressure/MultiplierBadge'
+import { HandOmen } from '../components/pressure/HandOmen'
+import { SettleVeil } from '../components/pressure/SettleVeil'
+import { TableBackdrop } from '../components/backdrop/TableBackdrop'
 import type { CardView, HandView, PlayerView } from '../game/types'
 import { useOnlineStore } from './store'
 
@@ -63,6 +66,9 @@ function handStatusText(h: HandView): string {
   return `${h.visiblePoints} 点 · ${STATUS_TEXT[h.status] ?? h.status}${mult}`
 }
 
+/** 他人手牌的轻量危险提示素材（血红眼睛，§5.6——仅一只、随公开等级渐显）。 */
+const OPP_OMEN_IMG = `${import.meta.env.BASE_URL}assets/血红眼睛-小.webp`
+
 function OppCard({ p, onCompare, canCompare }: { p: PlayerView; onCompare?: (handId: string) => void; canCompare?: boolean }) {
   return (
     <div className="opp-card">
@@ -74,6 +80,12 @@ function OppCard({ p, onCompare, canCompare }: { p: PlayerView; onCompare?: (han
             className={`opp-hand opp-pressure-${tierForKnownCards(h.cards.length)}${h.result ? ' opp-settled' : ''}`}
             ref={(el) => registerAnchor(h.id, el)}
           >
+            {/* 他人手牌：仅公开张数推导的轻量危险提示（§5.6——不与高倍率手牌共用局部特效） */}
+            <div
+              className={`opp-omen opp-omen-${tierForKnownCards(h.cards.length)}`}
+              style={{ backgroundImage: `url("${OPP_OMEN_IMG}")` }}
+              aria-hidden="true"
+            />
             <Cards cards={h.cards} w={30} />
             <span className="pts">{handStatusText(h)}</span>
             {canCompare && !h.settled && h.status !== 'PLAYING' && onCompare && (
@@ -163,7 +175,9 @@ export default function OnlineGameScreen() {
         : '本局结算完成'
 
   return (
-    <div className="online-shell">
+    <div className="online-shell has-backdrop">
+      {/* 牌桌背景（四层：材质/血迹/宗教装饰/烟雾；单人联机共用，随全局压迫等级变化） */}
+      <TableBackdrop ambient={ambient} seed={game.gameId} />
       <EffectsCanvas />
       <AmbientPressure level={ambient} />
       <div className="game-shell">
@@ -243,10 +257,12 @@ export default function OnlineGameScreen() {
             {ownHands.map((h) => (
               <div
                 key={h.id}
-                className={`own-hand pressure-${tierOf(h.multiplier ?? 0)}${h.status === 'BUST' ? ' is-bust' : ''}${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}`}
+                className={`own-hand pressure-${tierOf(h.multiplier ?? 0)}${h.status === 'BUST' || h.busted ? ' is-bust' : ''}${h.status === 'PLAYING' && phase === 'OPERATION' ? ' active' : ''}${h.result ? ` is-settled-${h.result.outcome.toLowerCase()}` : ''}`}
                 ref={(el) => registerAnchor(h.id, el)}
               >
                 <PressureVignette />
+                <HandOmen tier={tierOf(h.multiplier ?? 0)} />
+                {h.result && <SettleVeil outcome={h.result.outcome} />}
                 <div className="cards">
                   {h.cards.map((c, i) => (
                     <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
@@ -255,7 +271,8 @@ export default function OnlineGameScreen() {
                 <div className="hand-meta">
                   <span className="points-pill">{h.visiblePoints} 点</span>
                   <MultiplierBadge multiplier={h.multiplier} tier={tierOf(h.multiplier ?? 0)} compact />
-                  <span>{STATUS_TEXT[h.status] ?? h.status}</span>
+                  {/* 爆牌但未停牌：操作状态仍是 PLAYING，凭本人可见的 busted 标记如实提示 */}
+                  <span>{h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status)}</span>
                   {h.result && (
                     <span className={`outcome-tag ${outcomeKind(h.result.outcome)}`}>
                       {OUTCOME_TEXT[h.result.outcome] ?? h.result.outcome} {h.result.playerDelta > 0 ? '+' : ''}
@@ -265,7 +282,7 @@ export default function OnlineGameScreen() {
                 </div>
                 {h.status === 'PLAYING' && phase === 'OPERATION' && (
                   <div className="hand-actions">
-                    <button className="btn-gold" onClick={() => hit(h.id)}>抽牌 HIT</button>
+                    <button className="btn-gold" disabled={!!h.busted} onClick={() => hit(h.id)}>抽牌 HIT</button>
                     <button className="btn-ghost" onClick={() => stand(h.id)}>停牌 STAND</button>
                   </div>
                 )}

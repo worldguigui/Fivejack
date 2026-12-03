@@ -319,16 +319,17 @@ export default function EffectsCanvas() {
               break
             }
             case 'jack': {
-              // 黑杰克：白金色光柱 + 金环 + 上升光雨（强度按场景收敛）
+              // Jack 亮银圣剑粒子：银白光柱 + 银环 + 上升光雨（亮银/神圣，非金色，强度按场景收敛）。
+              // 常驻圣剑本体由 JackSword 组件承担，这里只做判定成立瞬间的显现爆发。
               spawn({
                 x, y: y - (rect?.h ?? 100) * 0.15,
                 vx: 0, vy: -30, life: 1.0,
-                tint: 0xfff3cf, blend: 'add',
-                scale: 1.0 + intensity * 0.4, endScale: 1.4 + intensity * 0.8, alpha: 0.85,
+                tint: 0xf2faff, blend: 'add',
+                scale: 1.0 + intensity * 0.4, endScale: 1.4 + intensity * 0.8, alpha: 0.8,
               })
               spawn({
-                x, y, vx: 0, vy: 0, life: 1.0, tint: 0xffe9a8, blend: 'add', tex: 'ring',
-                scale: 0.2, endScale: 0.9 + intensity * 2.2, alpha: 0.85,
+                x, y, vx: 0, vy: 0, life: 1.0, tint: 0xcfe4f0, blend: 'add', tex: 'ring',
+                scale: 0.2, endScale: 0.9 + intensity * 2.2, alpha: 0.7,
               })
               const jackParticles = Math.round(14 + intensity * 22)
               for (let i = 0; i < jackParticles; i++) {
@@ -339,7 +340,7 @@ export default function EffectsCanvas() {
                   vy: -140 - Math.random() * 200,
                   life: 0.8 + Math.random() * 0.7,
                   gravity: 60,
-                  tint: Math.random() < 0.5 ? 0xfff6dd : 0xffd873,
+                  tint: Math.random() < 0.5 ? 0xf6fdff : 0xd6e8f2,
                   blend: 'add', scale: 0.12 + Math.random() * 0.2,
                   shrink: 0.3, alpha: 0.95,
                 })

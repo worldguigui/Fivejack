@@ -375,3 +375,64 @@ ui-drive 全绿（页面无错误）；DOM/截图核验压迫 class 随 HIT 从 
 ### 遗留
 - 音频为合成占位资源（既有已知项）；BGM 分离架构上已预留（AudioManager 仅管事件音效），
   正式 BGM 资源接入不在本次范围。
+
+## 14. 需求补充：Jack 亮银圣剑特效（2026-12-02 第六轮）
+
+### 结论
+为 Jack 特殊牌接入独立亮银圣剑特效（素材 `杰克圣剑.webp`，83×140 透明底，
+竖直剑尖朝上），单人/联机共用同一组件与同一可见性规则；严格区分庄家 Jack
+与玩家 Jack、按牌面公开性控制双方可见性。不改动 Jack 判定、倍率、结算与流程。
+
+### 服务端安全修复（泄露点消除）
+`GameViewFactory.toDealerView` 原先只要 `dealer.isInitialTwentyOne()` 就对**所有**
+观察者下发 `status="JACK"`——玩家在庄家暗牌阶段即可从快照推断庄家 Jack。
+修复为 `canSee`（暗牌已公开 或 观察者是人类庄本人）门控：
+- 暗牌阶段玩家快照 `dealer.status` 恒为 null、`fullPoints` 为 null、事件流无
+  `DealerBlackjack`、暗牌牌面为 null（`DealerBlackjack` 事件本身只在
+  `revealDealerHoleCards()` 生成，生成前 `holeRevealed` 已置位，结构上不可能提前）；
+- 人类庄暗牌阶段即可见自己的 JACK 标记（自己的暗牌自己可见）；
+- 揭牌后所有观察者可见。事件流/快照双通道均无泄露。
+
+### 新增/修改组件
+- 新增 `game/jackVisibility.ts`：可见性规则**单一权威实现**（归属者 + 查看者身份 +
+  牌面公开性三要素），附带客户端纵深防御（快照异常携带 JACK 但未公开 → 玩家端
+  仍不渲染），杜绝各组件重复写不一致判断；
+- 新增 `components/jack/JackSword.tsx`：圣剑常驻层（img key 绑定对局 ID：同局
+  重渲染不重播入场、新对局才重建；入场 1.1s 浮起 + 受光脉冲一次后常驻缓慢银辉呼吸；
+  pointer-events:none、裁剪在面板框内）；
+- 接入四处：`HandPanel`（练习玩家手牌）、`DealerArea`（练习庄家区）、
+  `OnlineGameScreen`（own-hand / opp-hand / dealer-zone），全部经 jackVisibility 判断；
+- CSS：`.jack-sword` 整面板高度构图（刃尖探入徽章行空隙、柄部露出牌下方、
+  刃身从扇形牌缝透出，不遮挡点数/花色/按钮）；`fxBus 'jack'` 粒子由金改亮银
+  （去金色光环）；联机 `HandSettled(JACK_WIN)` 不再重复触发粒子（同一 Jack 事实只在
+  `JackFormed`/`DealerBlackjack` 爆发一次）。
+
+### 可见性矩阵实现位置
+| 来源 | 阶段 | 玩家 | 庄家 | 实现点 |
+|---|---|---|---|---|
+| 庄家 Jack | 暗牌阶段 | 不可见 | 可见 | 后端 status 门控 + `dealerJackSwordVisible` 纵深防御 |
+| 庄家 Jack | 明牌后 | 可见 | 可见 | 同上（holeRevealed 分支） |
+| 玩家 Jack | 判定后 | 可见 | 可见 | `handJackSwordVisible`（own: owner；opp/dealer: settled 即公开） |
+
+### 验证
+- 后端新增 `JackVisibilityTest`（7 用例）：暗牌阶段玩家快照/事件流/增量窗口零泄露、
+  人类庄暗牌阶段可见、揭牌后玩家可见且收到 DealerBlackjack、揭牌后庄家保持可见、
+  玩家 Jack 即时公开（owner/dealer 两视角）、双组玩家 Jack 各自独立结算 +400。
+  **后端 133/133 全绿**（126 基线 + 7 新增）。
+- 前端 `npm run build`（tsc + vite）通过。
+- 新增练习模式探针 `scripts/probe-jack-sword.mjs`（14 断言，route mock 快照驱动
+  真实渲染管线）：暗牌阶段无剑/无银框、玩家 Jack 即时显现且不串组、素材加载、
+  揭牌后圣剑显现 + 入场动画完整播放后常驻、重复快照不重建不重播、刷新恢复
+  双组玩家 + 庄家三把圣剑互不覆盖、纵深防御（篡改快照仍不提前渲染）。全过。
+- 新增联机探针 `scripts/probe-jack-sword-online.mjs`（10 断言，routeWebSocket 模拟
+  服务端推送）：对手双 Jack 各有独立圣剑、自己普通手牌无剑、暗牌阶段庄家区无剑、
+  明牌推送后圣剑 + is-jack、重复 game.view 不重播、人类庄暗牌阶段即可见自己圣剑、
+  同时看到对手 Jack 圣剑（结算文案按庄家视角翻转）。全过。
+- 截图：shots/v025-practice-{dealer-hole-phase,player-jack,dealer-jack-revealed,
+  restore-both-jack}.png、v025-online-{opp-jack-hole-phase,dealer-jack-revealed,
+  human-dealer-hole-jack}.png。
+
+### 附带修复
+- `RoomServiceTest.midGameLeavePushesCurrentBalanceImmediately` 随机牌序 flaky 修死：
+  真实洗牌下开局随机玩家 Jack 会即时结算并推送余额（合法路径），前置 `isEmpty`
+  断言改为以退出前推送数为基线、只要求退出时恰好新增一条权威值推送。

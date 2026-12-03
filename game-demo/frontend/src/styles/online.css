@@ -272,8 +272,8 @@ body.body-scroll {
 .opp-card .opp-name { font-weight: 700; color: #4a3a26; margin-bottom: 4px; }
 .opp-hands { display: flex; gap: 8px; flex-wrap: wrap; }
 .opp-hand { display: flex; flex-direction: column; gap: 2px; position: relative; }
-/* 常驻手牌特效（.hand-omen）垫底于内容，其余内容抬升 */
-.opp-hand > *:not(.hand-omen) { position: relative; z-index: 1; }
+/* 常驻手牌特效（.hand-omen / .jack-sword）垫底于内容，其余内容抬升 */
+.opp-hand > *:not(.hand-omen):not(.jack-sword) { position: relative; z-index: 1; }
 .opp-hand .mini-cards { display: flex; --mc-w: 30px; }
 .opp-hand .pts { color: #7d6c4f; }
 
@@ -295,8 +295,8 @@ body.body-scroll {
   gap: 8px;
 }
 .own-hand.active { border-color: #8a6a1c; box-shadow: 0 0 10px rgba(201, 164, 92, 0.35); }
-/* 局部危险装饰/结算纱层垫底，内容在其上（与单机 hand-panel 的分层规则一致） */
-.own-hand > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil) { position: relative; z-index: 1; }
+/* 局部危险装饰/结算纱层/Jack 圣剑垫底，内容在其上（与单机 hand-panel 的分层规则一致） */
+.own-hand > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword) { position: relative; z-index: 1; }
 .own-hand .cards { display: flex; gap: 4px; --mc-w: 56px; }
 .own-hand .hand-meta { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #7d6c4f; }
 .own-hand .hand-actions { display: flex; gap: 8px; }
@@ -375,7 +375,7 @@ body.body-scroll {
   border-radius: 16px;
   z-index: 0;
 }
-.own-hand > *:not(.hand-omen):not(.settle-veil):not(.pressure-vignette) { position: relative; z-index: 1; }
+.own-hand > *:not(.hand-omen):not(.settle-veil):not(.pressure-vignette):not(.jack-sword) { position: relative; z-index: 1; }
 .own-hand.pressure-3 { box-shadow: 0 0 14px rgba(88, 16, 14, 0.35); }
 .own-hand.pressure-5 {
   box-shadow: 0 0 18px rgba(255, 176, 46, 0.55);

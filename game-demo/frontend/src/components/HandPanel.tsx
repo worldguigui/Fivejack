@@ -2,10 +2,12 @@ import { AnimatePresence, motion } from 'framer-motion'
 import PlayingCard from '../cards/PlayingCard'
 import { registerAnchor } from '../effects/anchors'
 import { tierOf } from '../game/pressure'
+import { handJackSwordVisible } from '../game/jackVisibility'
 import { PressureVignette } from './pressure/PressureVignette'
 import { MultiplierBadge } from './pressure/MultiplierBadge'
 import { HandOmen } from './pressure/HandOmen'
 import { SettleVeil } from './pressure/SettleVeil'
+import { JackSword } from './jack/JackSword'
 import { useGameStore } from '../game/store'
 import type { HandDisplay, HandSettlementView } from '../game/types'
 
@@ -61,6 +63,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
   const selectedId = useGameStore((s) => s.selectedId)
   const select = useGameStore((s) => s.select)
   const phase = useGameStore((s) => s.view?.phase)
+  const roundKey = useGameStore((s) => s.view?.gameId ?? '')
 
   const tier = tierOf(hand.multiplier)
   const selected = selectedId === hand.id
@@ -71,6 +74,12 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
   const ribbonStatus = hand.status !== 'PLAYING' || hand.busted
     ? (hand.status === 'PLAYING' ? 'BUST' : hand.status)
     : null
+  // Jack 圣剑：练习模式查看者恒为该组拥有者（§可见性规则统一走 jackVisibility）
+  const showJackSword = handJackSwordVisible({
+    status: hand.status,
+    viewerIsOwner: true,
+    settled: hand.settled,
+  })
 
   return (
     <motion.article
@@ -94,6 +103,8 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
       <PressureVignette />
       {/* 局部危险装饰：血丝/血红眼睛/荆棘/圣辉随倍率逐级显现（上层，单机与联机共用） */}
       <HandOmen tier={tier} />
+      {/* Jack 亮银圣剑（判定成立即常驻；可见性与生命周期统一管理） */}
+      {showJackSword && <JackSword roundKey={roundKey} />}
       {/* 结算状态层：胜负反馈（胜利恢复/失败血迹/平局法阵停滞） */}
       {hand.result && <SettleVeil outcome={hand.result.outcome} />}
 

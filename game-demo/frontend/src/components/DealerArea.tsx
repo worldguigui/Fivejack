@@ -2,8 +2,10 @@ import { AnimatePresence, motion } from 'framer-motion'
 import { useEffect } from 'react'
 import PlayingCard from '../cards/PlayingCard'
 import { registerAnchor } from '../effects/anchors'
+import { dealerJackSwordVisible } from '../game/jackVisibility'
 import { useGameStore } from '../game/store'
 import { HandOmen } from './pressure/HandOmen'
+import { JackSword } from './jack/JackSword'
 
 const STATUS_LABELS: Record<string, string> = {
   STAND: '停牌',
@@ -27,12 +29,15 @@ function dealerHint(phase: string | undefined, holeRevealed: boolean, status: st
 export default function DealerArea() {
   const display = useGameStore((s) => s.display)
   const phase = useGameStore((s) => s.view?.phase)
+  const roundKey = useGameStore((s) => s.view?.gameId ?? '')
 
   if (!display) return null
   const { dealer } = display
   const hint = dealerHint(phase, dealer.holeRevealed, dealer.status)
   const points = dealer.fullPoints ?? dealer.faceUpPoints
   const nearBust = dealer.fullPoints !== null && dealer.fullPoints > 21
+  // 练习模式查看者是玩家：庄家暗牌阶段不显示圣剑，正式明牌后才显示（§可见性表）
+  const showJackSword = dealerJackSwordVisible(dealer.status, false, dealer.holeRevealed)
 
   return (
     <section
@@ -46,6 +51,8 @@ export default function DealerArea() {
     >
       {/* 庄家五小龙：与玩家五小龙相同的常驻特效（圣辉/法阵/王冠/月相，§14.2） */}
       {dealer.status === 'FIVE_DRAGON' && <HandOmen tier={5} />}
+      {/* 庄家 Jack 亮银圣剑：玩家视角在正式明牌事件后出现（暗牌阶段不可见，§可见性表） */}
+      {showJackSword && <JackSword roundKey={roundKey} />}
       <div className="dealer-plate">
         <span className="dealer-name">庄 家</span>
         <span className="dealer-rule">DEALER</span>

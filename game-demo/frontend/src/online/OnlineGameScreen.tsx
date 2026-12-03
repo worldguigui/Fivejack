@@ -4,11 +4,13 @@ import EffectsCanvas from '../effects/EffectsCanvas'
 import { registerAnchor } from '../effects/anchors'
 import { AudioManager } from '../audio/AudioManager'
 import { tierOf, tierForKnownCards, ambientOfSelected, selectedStateOf, dealerOutcomeOf, type SelectedHandState } from '../game/pressure'
+import { handJackSwordVisible, dealerJackSwordVisible } from '../game/jackVisibility'
 import { AmbientPressure } from '../components/pressure/AmbientPressure'
 import { PressureVignette } from '../components/pressure/PressureVignette'
 import { MultiplierBadge } from '../components/pressure/MultiplierBadge'
 import { HandOmen } from '../components/pressure/HandOmen'
 import { SettleVeil } from '../components/pressure/SettleVeil'
+import { JackSword } from '../components/jack/JackSword'
 import { TableBackdrop } from '../components/backdrop/TableBackdrop'
 import type { CardView, HandView, PlayerView } from '../game/types'
 import { useOnlineStore } from './store'
@@ -72,7 +74,7 @@ function handStatusText(h: HandView): string {
  * 庄家观察者（dealerView）的结算文案/颜色按**庄家视角**显示——玩家胜即庄家负。
  */
 function OppCard({
-  p, onCompare, canCompare, selectedId, onSelect, dealerView,
+  p, onCompare, canCompare, selectedId, onSelect, dealerView, roundKey,
 }: {
   p: PlayerView
   onCompare?: (handId: string) => void
@@ -80,6 +82,7 @@ function OppCard({
   selectedId: string | null
   onSelect?: (handId: string) => void
   dealerView?: boolean
+  roundKey: string
 }) {
   return (
     <div className="opp-card">
@@ -96,6 +99,12 @@ function OppCard({
           const settledCls = !h.result
             ? ''
             : dealerView && myOutcome === 'LOSE' ? '' : 'settled-calm'
+          // 他人玩家 Jack：发牌后立即结算 → 全场公开，各手牌组独立显示（§可见性表）
+          const showJackSword = handJackSwordVisible({
+            status: h.status,
+            viewerIsOwner: false,
+            settled: h.settled,
+          })
           return (
             <div
               key={h.id}
@@ -112,6 +121,7 @@ function OppCard({
             >
               {/* 常驻手牌特效（不选中也显示）：血丝/眼睛/荆棘/金色仪式随该组层级渐显 */}
               <HandOmen tier={tier} />
+              {showJackSword && <JackSword roundKey={roundKey} />}
               <Cards cards={h.cards} w={30} />
               <span className="pts">{handStatusText(h)}</span>
               {canCompare && !h.settled && h.status !== 'PLAYING' && onCompare && (
@@ -264,7 +274,7 @@ export default function OnlineGameScreen() {
         </span>
       </div>
 
-      {/* 庄家区：五小龙（与玩家相同的特效包）/ Jack（亮银色，公开牌型） */}
+      {/* 庄家区：五小龙（与玩家相同的特效包）/ Jack（亮银圣剑，公开牌型） */}
       <div
         className={[
           'dealer-zone',
@@ -274,6 +284,12 @@ export default function OnlineGameScreen() {
         ref={(el) => registerAnchor('dealer', el)}
       >
         {game.dealer.status === 'FIVE_DRAGON' && <HandOmen tier={5} />}
+        {/* 庄家 Jack 圣剑（§可见性表）：人类庄暗牌阶段即可见（自己的暗牌自己可见）；
+            玩家端在正式明牌后才可见——服务端暗牌阶段不下发 JACK 状态，
+            这里再做一层 holeRevealed 纵深防御，绝不提前渲染 */}
+        {dealerJackSwordVisible(game.dealer.status, isHumanDealer, game.dealer.holeRevealed) && (
+          <JackSword roundKey={game.gameId} />
+        )}
         <div className="dealer-cards">
           {game.dealer.cards.map((c, i) => (
             <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
@@ -317,6 +333,7 @@ export default function OnlineGameScreen() {
               selectedId={isHumanDealer ? selectedHandId : null}
               onSelect={isHumanDealer ? selectHand : undefined}
               dealerView={isHumanDealer}
+              roundKey={game.gameId}
             />
           ))}
         </div>
@@ -332,7 +349,15 @@ export default function OnlineGameScreen() {
             </div>
           )}
           <div className="own-hands">
-            {ownHands.map((h) => (
+            {ownHands.map((h) => {
+              // 自己的 Jack：判定成立（服务端下发 JACK 状态）即立即显示圣剑，
+              // 不等待比点/揭牌（§可见性表：玩家 Jack 判定后双方可见）
+              const showJackSword = handJackSwordVisible({
+                status: h.status,
+                viewerIsOwner: true,
+                settled: h.settled,
+              })
+              return (
               <div
                 key={h.id}
                 className={[
@@ -350,6 +375,7 @@ export default function OnlineGameScreen() {
               >
                 <PressureVignette />
                 <HandOmen tier={tierOf(h.multiplier ?? 0)} />
+                {showJackSword && <JackSword roundKey={game.gameId} />}
                 {h.result && <SettleVeil outcome={h.result.outcome} />}
                 <div className="cards">
                   {h.cards.map((c, i) => (
@@ -378,7 +404,8 @@ export default function OnlineGameScreen() {
                   </div>
                 )}
               </div>
-            ))}
+              )
+            })}
           </div>
         </div>
       )}

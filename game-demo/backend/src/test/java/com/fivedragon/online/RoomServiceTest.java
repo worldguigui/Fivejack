@@ -610,13 +610,15 @@ class RoomServiceTest {
         RoomView created = observed.createRoom(user("u1"), false, 2);
         observed.joinRoom(user("u2"), created.roomId(), TableConfig.SeatRole.PLAYER, 2);
         observed.startRound(user("u1"));
-        assertTrue(recording.balanceSyncs("u2").isEmpty());
+        // 开局用真实洗牌：若随机开出玩家 Jack 会即时结算并推送余额（合法路径，见 persistBalanceEvents），
+        // 故断言以“退出前的推送数”为基线，只要求退出时**恰好新增一条**权威值推送。
+        int syncsBeforeLeave = recording.balanceSyncs("u2").size();
 
         userDao.updateBalance("u2", 12345); // 退出前账号余额被外部改变（如单人模式结算）
         observed.leave(user("u2"));
         List<String> syncs = recording.balanceSyncs("u2");
-        assertEquals(1, syncs.size(), "局内退出应立即推送一次余额");
-        assertTrue(syncs.get(0).contains("\"balance\":12345"), "推送的是 DB 权威值: " + syncs);
+        assertEquals(syncsBeforeLeave + 1, syncs.size(), "局内退出应立即推送一次余额");
+        assertTrue(syncs.get(syncs.size() - 1).contains("\"balance\":12345"), "推送的是 DB 权威值: " + syncs);
     }
 
     // ------------------------------------------------------------------

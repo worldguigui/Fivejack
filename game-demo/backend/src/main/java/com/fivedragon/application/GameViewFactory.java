@@ -262,8 +262,10 @@ public final class GameViewFactory {
             status = "BUST";
         } else if (game.dealer().isFiveDragon()) {
             status = "FIVE_DRAGON";
-        } else if (game.dealer().isInitialTwentyOne()) {
-            // 庄家 Jack（初始 21）：双方可见的公开牌型，整局保持（§14 特效）
+        } else if (canSee && game.dealer().isInitialTwentyOne()) {
+            // 庄家 Jack（初始 21）：**公开牌型**——只在暗牌已揭开（或观察者是人类庄本人，
+            // 可随时查看自己的暗牌）后随 DealerView 下发。暗牌阶段的玩家快照与事件流
+            // 均不得出现 JACK 标记（否则可提前推断庄家 Jack，泄露暗牌，§6.2/§14）。
             status = "JACK";
         } else if (game.dealer().isStoodFinal()) {
             status = "STAND";

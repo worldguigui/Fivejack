@@ -170,8 +170,8 @@ function playEventFeedback(events: GameEvent[]): void {
             fxBus.emit({ effect: 'push', anchorId: ev.handId, intensity: 0.6 })
             break
           case 'JACK_WIN':
-            // 拥有者视角：Jack 音效已由 JackFormed 播放，这里补结算光环
-            fxBus.emit({ effect: 'jack', anchorId: ev.handId, intensity: 0.8 })
+            // 拥有者视角：Jack 音效已由 JackFormed 播放；银色爆发也只在 JackFormed
+            // 触发一次（同一 Jack 事实不因结算消息重复播放），常驻圣剑由快照驱动
             break
         }
         break

@@ -1,6 +1,10 @@
 /**
- * 占位音效合成器：运行时生成小型 WAV（22050Hz / 16bit / 单声道的 base64 data URI），
- * 交给 Howler 播放。正式音效资源可直接替换同名 SoundId 的 src，接入机制不变。
+ * 备用音效合成器：运行时生成小型 WAV（22050Hz / 16bit / 单声道的 base64 data URI），
+ * 交给 Howler 播放。
+ *
+ * <p>定位：外部音频素材为主体（见 soundConfig.ts），本合成器保留为备用音效来源——
+ * 素材缺失/加载失败时按配置回退到这里的同名 SoundId 配方，回退行为在
+ * AudioManager 中记录日志，不会静默替代。</p>
  */
 
 const SAMPLE_RATE = 22050
@@ -121,59 +125,46 @@ function render(specs: { notes?: NoteSpec[]; noise?: NoiseSpec[] }, totalDur: nu
   return encodeWav(out)
 }
 
-/** 所有 SoundId 与其合成配方。 */
-export function buildSoundSources(): Record<string, string> {
-  const sources: Record<string, string> = {}
-
+/**
+ * 全部 SoundId 的合成配方（惰性调用：单个音源仅在真正需要回退时才合成，
+ * 单次合成只需几毫秒，避免初始化/回退时一次性构建全部造成主线程长阻塞）。
+ */
+const RECIPES: Record<string, () => string> = {
   // 发牌：短促纸牌摩擦声
-  sources.deal = render({
+  deal: () => render({
     noise: [{ start: 0, dur: 0.11, vol: 0.5, muffle: 0.35, release: 0.08 }],
     notes: [{ freq: 240, start: 0.02, dur: 0.06, vol: 0.12, slideTo: 190 }],
-  }, 0.16)
+  }, 0.16),
 
   // 抽牌（玩家 HIT）
-  sources.draw = render({
+  draw: () => render({
     noise: [{ start: 0, dur: 0.13, vol: 0.55, muffle: 0.3, release: 0.09 }],
     notes: [{ freq: 160, start: 0.06, dur: 0.09, vol: 0.3, attack: 0.004, release: 0.06 }],
-  }, 0.2)
+  }, 0.2),
 
   // 翻牌：双击
-  sources.flip = render({
+  flip: () => render({
     noise: [
       { start: 0, dur: 0.03, vol: 0.5, muffle: 0.2 },
       { start: 0.07, dur: 0.04, vol: 0.4, muffle: 0.3 },
     ],
     notes: [{ freq: 520, start: 0.07, dur: 0.05, vol: 0.18, wave: 'triangle' }],
-  }, 0.16)
-
-  // 倍率增长（tier 影响音高与长度，1~5 级）
-  const multTier = (tier: number) => {
-    const base = 300 * Math.pow(2, tier / 5)
-    return render({
-      notes: [
-        { freq: base, start: 0, dur: 0.12, vol: 0.4, wave: 'triangle' },
-        { freq: base * 1.5, start: 0.1, dur: 0.16, vol: 0.45, wave: 'triangle' },
-        { freq: base * 0.5, start: 0.05, dur: 0.3, vol: 0.22, wave: 'sine', slideTo: base * 0.8 },
-      ],
-      noise: tier >= 3 ? [{ start: 0.05, dur: 0.3, vol: 0.12, muffle: 0.85 }] : [],
-    }, 0.4)
-  }
-  for (let t = 1; t <= 5; t++) sources[`multiplier${t}`] = multTier(t)
+  }, 0.16),
 
   // 停牌印章
-  sources.stamp = render({
+  stamp: () => render({
     notes: [{ freq: 110, start: 0, dur: 0.14, vol: 0.6, attack: 0.002, release: 0.1 }],
     noise: [{ start: 0, dur: 0.05, vol: 0.35, muffle: 0.4 }],
-  }, 0.2)
+  }, 0.2),
 
   // 玩家爆牌：闷响碎裂
-  sources.bust = render({
+  bust: () => render({
     noise: [{ start: 0, dur: 0.4, vol: 0.45, muffle: 0.85, release: 0.3 }],
     notes: [{ freq: 90, start: 0, dur: 0.45, vol: 0.5, slideTo: 45, release: 0.3 }],
-  }, 0.55)
+  }, 0.55),
 
   // 胜利：暖色琶音 + 微光
-  sources.win = render({
+  win: () => render({
     notes: [
       { freq: 523, start: 0, dur: 0.5, vol: 0.35 },
       { freq: 659, start: 0.1, dur: 0.5, vol: 0.35 },
@@ -181,27 +172,27 @@ export function buildSoundSources(): Record<string, string> {
       { freq: 1047, start: 0.3, dur: 0.7, vol: 0.4 },
       { freq: 1319, start: 0.42, dur: 0.6, vol: 0.22, wave: 'triangle' },
     ],
-  }, 1.1)
+  }, 1.1),
 
   // 失败：下行低吼 + 闷击
-  sources.lose = render({
+  lose: () => render({
     notes: [
       { freq: 200, start: 0, dur: 0.55, vol: 0.5, wave: 'saw', slideTo: 55, release: 0.35 },
       { freq: 55, start: 0.08, dur: 0.5, vol: 0.45, release: 0.35 },
     ],
     noise: [{ start: 0.02, dur: 0.3, vol: 0.3, muffle: 0.9, release: 0.25 }],
-  }, 0.7)
+  }, 0.7),
 
   // 退款：中性双音
-  sources.push = render({
+  push: () => render({
     notes: [
       { freq: 440, start: 0, dur: 0.12, vol: 0.3, wave: 'sine' },
       { freq: 440, start: 0.15, dur: 0.18, vol: 0.3, wave: 'sine' },
     ],
-  }, 0.4)
+  }, 0.4),
 
   // 五小龙：低鸣 + 五声上行 + 华彩
-  sources.fiveDragon = render({
+  fiveDragon: () => render({
     notes: [
       { freq: 65, start: 0, dur: 1.2, vol: 0.4, wave: 'saw', release: 0.5 },
       { freq: 523, start: 0.1, dur: 0.35, vol: 0.3, wave: 'triangle' },
@@ -213,70 +204,103 @@ export function buildSoundSources(): Record<string, string> {
       { freq: 1318, start: 1.15, dur: 0.5, vol: 0.2, wave: 'triangle' },
     ],
     noise: [{ start: 0.9, dur: 0.6, vol: 0.15, muffle: 0.6, release: 0.4 }],
-  }, 1.7)
+  }, 1.7),
 
   // JACK（黑杰克）：钟鸣
-  sources.jack = render({
+  jack: () => render({
     notes: [
       { freq: 880, start: 0, dur: 1.1, vol: 0.4, release: 0.8 },
       { freq: 1760, start: 0, dur: 0.7, vol: 0.2, release: 0.6 },
       { freq: 2637, start: 0.02, dur: 0.4, vol: 0.1, release: 0.35 },
       { freq: 440, start: 0.05, dur: 0.9, vol: 0.25, release: 0.7 },
     ],
-  }, 1.2)
+  }, 1.2),
 
   // 庄家揭牌：小调张力渐强
-  sources.dealerReveal = render({
+  dealerReveal: () => render({
     notes: [
       { freq: 220, start: 0, dur: 0.8, vol: 0.3, attack: 0.2, release: 0.3 },
       { freq: 261, start: 0.05, dur: 0.8, vol: 0.28, attack: 0.25, release: 0.3 },
       { freq: 329, start: 0.1, dur: 0.85, vol: 0.26, attack: 0.3, release: 0.3 },
       { freq: 110, start: 0, dur: 0.9, vol: 0.3, wave: 'saw', attack: 0.15, release: 0.35 },
     ],
-  }, 1.0)
+  }, 1.0),
 
   // 庄家抽牌：更沉的摩擦
-  sources.dealerHit = render({
+  dealerHit: () => render({
     noise: [{ start: 0, dur: 0.14, vol: 0.45, muffle: 0.5, release: 0.1 }],
-  }, 0.2)
+  }, 0.2),
 
   // 庄家爆牌：碎裂重击
-  sources.dealerBust = render({
+  dealerBust: () => render({
     noise: [{ start: 0, dur: 0.5, vol: 0.55, muffle: 0.8, release: 0.35 }],
     notes: [
       { freq: 70, start: 0, dur: 0.6, vol: 0.6, slideTo: 35, release: 0.4 },
       { freq: 140, start: 0.1, dur: 0.4, vol: 0.3, wave: 'saw', slideTo: 60 },
     ],
-  }, 0.7)
+  }, 0.7),
 
   // 阶段切换：上升风声
-  sources.phase = render({
+  phase: () => render({
     noise: [{ start: 0, dur: 0.45, vol: 0.4, muffle: 0.25, attack: 0.15, release: 0.25 }],
     notes: [{ freq: 180, start: 0.05, dur: 0.4, vol: 0.15, slideTo: 360 }],
-  }, 0.55)
+  }, 0.55),
 
   // 超时：急促滴答
-  sources.timeout = render({
+  timeout: () => render({
     notes: [
       { freq: 990, start: 0, dur: 0.08, vol: 0.3, wave: 'square' },
       { freq: 990, start: 0.16, dur: 0.08, vol: 0.3, wave: 'square' },
       { freq: 990, start: 0.32, dur: 0.1, vol: 0.34, wave: 'square' },
     ],
-  }, 0.5)
+  }, 0.5),
 
   // 高倍率低鸣（循环音）
-  sources.hum = render({
+  hum: () => render({
     notes: [
       { freq: 55, start: 0, dur: 1.6, vol: 0.32, wave: 'sine', attack: 0.4, release: 0.5 },
       { freq: 82.5, start: 0, dur: 1.6, vol: 0.18, wave: 'sine', attack: 0.5, release: 0.5 },
     ],
     noise: [{ start: 0, dur: 1.6, vol: 0.05, muffle: 0.97, attack: 0.5, release: 0.5 }],
-  }, 1.6)
+  }, 1.6),
 
   // 按钮
-  sources.click = render({
+  click: () => render({
     notes: [{ freq: 660, start: 0, dur: 0.05, vol: 0.2, wave: 'triangle' }],
-  }, 0.08)
+  }, 0.08),
+}
 
+// 倍率增长（tier 影响音高与长度，1~5 级）
+const multTier = (tier: number) => {
+  const base = 300 * Math.pow(2, tier / 5)
+  return render({
+    notes: [
+      { freq: base, start: 0, dur: 0.12, vol: 0.4, wave: 'triangle' },
+      { freq: base * 1.5, start: 0.1, dur: 0.16, vol: 0.45, wave: 'triangle' },
+      { freq: base * 0.5, start: 0.05, dur: 0.3, vol: 0.22, wave: 'sine', slideTo: base * 0.8 },
+    ],
+    noise: tier >= 3 ? [{ start: 0.05, dur: 0.3, vol: 0.12, muffle: 0.85 }] : [],
+  }, 0.4)
+}
+for (let t = 1; t <= 5; t++) RECIPES[`multiplier${t}`] = () => multTier(t)
+
+const synthCache = new Map<string, string>()
+
+/** 合成单个 SoundId 的备用音源（带缓存；未知 SoundId 返回 null）。 */
+export function synthSourceFor(id: string): string | null {
+  let src = synthCache.get(id)
+  if (src === undefined) {
+    const recipe = RECIPES[id]
+    if (!recipe) return null
+    src = recipe()
+    synthCache.set(id, src)
+  }
+  return src
+}
+
+/** 所有 SoundId 与其合成配方（一次构建全部；仅诊断/批量场景使用）。 */
+export function buildSoundSources(): Record<string, string> {
+  const sources: Record<string, string> = {}
+  for (const id of Object.keys(RECIPES)) sources[id] = synthSourceFor(id) as string
   return sources
 }

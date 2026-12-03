@@ -118,6 +118,8 @@ async function run() {
   const page = await browser.newPage({ viewport: { width: 1440, height: 900 } })
 
   // ---- 受控“服务端”：route mock，产品代码零改动 ----
+  // state 快照开局前保持 null：练习模式挂载即轮询（刷新恢复语义），
+  // 若挂载即返回完整快照会把开局面板提前关掉，与“点击开始”形成竞态。
   const GAME_ID = 'g-probe-jack'
   let startResponse = null
   let stateResponse = null
@@ -162,8 +164,6 @@ async function run() {
       handView('hand-2', [upCard('CLUBS', 'THREE'), upCard('DIAMONDS', 'FIVE')], { visiblePoints: 8 }),
     ],
   })
-  stateResponse = { ...startResponse, newEvents: [] }
-
   // 登录 → 大厅 → 练习模式 → 开局
   await page.goto(APP + '/', { waitUntil: 'networkidle' })
   await page.locator('.online-input').first().fill('圣剑探针')
@@ -173,6 +173,8 @@ async function run() {
   await page.waitForURL('**/practice', { timeout: 8000 })
   await page.locator('.hand-count-picker .count-chip', { hasText: '2' }).first().click()
   await page.locator('.btn-start').click()
+  // 开局后再供给无事件的权威快照（挂载轮询不会抢先关掉开局面板）
+  stateResponse = { ...startResponse, newEvents: [] }
   await page.waitForSelector('.hand-panel', { timeout: 15000 })
   // 等发牌回放完成（11 个事件 × 回放节奏）
   await sleep(9000)

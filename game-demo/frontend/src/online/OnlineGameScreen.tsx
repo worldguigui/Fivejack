@@ -121,7 +121,7 @@ function OppCard({
                 onSelect ? 'opp-selectable' : '',
                 selectedId === h.id ? 'is-selected' : '',
               ].filter(Boolean).join(' ')}
-              onClick={onSelect ? () => onSelect(h.id) : undefined}
+              onClick={onSelect ? () => { AudioManager.play('click'); onSelect(h.id) } : undefined}
               ref={(el) => registerAnchor(h.id, el)}
             >
               {/* 常驻手牌特效（不选中也显示）：血丝/眼睛/荆棘/金色仪式随该组层级渐显 */}
@@ -138,7 +138,7 @@ function OppCard({
                 <button
                   className="btn-ghost"
                   style={{ marginLeft: 6, fontSize: 12 }}
-                  onClick={(e) => { e.stopPropagation(); onSelect?.(h.id); onCompare(h.id) }}
+                  onClick={(e) => { e.stopPropagation(); AudioManager.play('click'); onSelect?.(h.id); onCompare(h.id) }}
                 >
                   比点
                 </button>
@@ -385,7 +385,7 @@ export default function OnlineGameScreen() {
                   'own-selectable',
                   selectedHandId === h.id ? 'is-selected' : '',
                 ].filter(Boolean).join(' ')}
-                onClick={() => selectHand(h.id)}
+                onClick={() => { AudioManager.play('click'); selectHand(h.id) }}
                 ref={(el) => registerAnchor(h.id, el)}
               >
                 <PressureVignette />

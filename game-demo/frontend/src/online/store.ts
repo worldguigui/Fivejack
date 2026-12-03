@@ -13,7 +13,7 @@ import type { GameEvent, HandView } from '../game/types'
 import { WsClient } from '../net/ws'
 import { AudioManager, type SoundId } from '../audio/AudioManager'
 import { fxBus } from '../effects/fxBus'
-import { settleIntensity, tierOf } from '../game/pressure'
+import { maxPressureTierOf, settleIntensity, tierOf } from '../game/pressure'
 import { createReplayPump, ONLINE_REPLAY_DELAYS } from '../game/replayPump'
 import { handPoints } from '../game/viewPoints'
 
@@ -352,9 +352,10 @@ const roundReplay = createReplayPump({
   },
 }, ONLINE_REPLAY_DELAYS)
 
-/** 离开/重置时清掉回放残留。 */
+/** 离开/重置时清掉回放残留，并结束本局的压迫低鸣会话（hum 淡出停止）。 */
 function resetRoundReplay(): void {
   roundReplay.clear()
+  AudioManager.endPressureSession()
   useOnlineStore.setState({ display: null, replaying: false })
 }
 
@@ -448,6 +449,13 @@ function ensureClient(token: string): WsClient {
           if (cur.game && cur.room && cur.room.roomId !== ignoredRoomId) {
             playEventFeedback(view.newEvents)
           }
+        }
+        // 环境低鸣会话：以服务端权威快照为唯一数据源（会话键 = 对局 gameId，
+        // 新局自动收尾旧会话）。庄家倍率公开、本人倍率自己可见、他人倍率按公开
+        // 张数推导——每个客户端只依据自己有权看到的合法状态触发，不读隐藏信息。
+        if (cur.room && cur.room.roomId !== ignoredRoomId) {
+          AudioManager.beginPressureSession(view.gameId)
+          AudioManager.updatePressureTier(maxPressureTierOf(view))
         }
         // 匹配组桌/开局时 room.view（PLAYING）先于首份 game.view 到达，
         // 期间 /game 路由守卫会因 game 为空弹回 /room；快照到达后补一次导航。

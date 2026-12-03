@@ -1,3 +1,5 @@
+import type { CardView, GameView } from './types'
+
 /**
  * 倍率压迫层级：把倍率映射为 0~5 级的视觉/听觉压迫状态（§14.2）。
  *
@@ -26,6 +28,27 @@ export function tierForKnownCards(cardCount: number): number {
   if (cardCount >= 4) return 2
   if (cardCount >= 3) return 1
   return 0
+}
+
+/**
+ * 全局最高压迫层级（§音效系统·环境低鸣 hum 的唯一触发数据源）：
+ * 取庄家与所有玩家手牌的最高倍率层级——**与当前选中的手牌无关**，
+ * 全局环境视觉（跟随选中）与本层级（驱动 hum 音量/速率）两套状态各自独立。
+ *
+ * 他人倍率未公开的手牌按公开张数推导层级（与 {@link selectedStateOf} 同一降级规则，
+ * 不泄露爆牌/五小龙等隐藏信息），保证练习/联机各客户端只依据合法可见状态得到触发结果。
+ */
+export function maxPressureTierOf(view: GameView): number {
+  let max = tierOf(view.dealer.multiplier)
+  const scan = (h: { multiplier: number | null; cards: CardView[] }) => {
+    const t = h.multiplier !== null ? tierOf(h.multiplier) : tierForKnownCards(h.cards.length)
+    if (t > max) max = t
+  }
+  for (const h of view.player?.hands ?? []) scan(h)
+  for (const p of view.tablePlayers ?? []) {
+    for (const h of p.hands) scan(h)
+  }
+  return max
 }
 
 /**

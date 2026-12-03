@@ -10,6 +10,7 @@ import Countdown from './components/Countdown'
 import StartOverlay from './components/StartOverlay'
 import SettlementBanner from './components/SettlementBanner'
 import { useGameLoop } from './hooks/useGameLoop'
+import { AudioManager } from './audio/AudioManager'
 import { useGameStore } from './game/store'
 import { api } from './api/client'
 import { useOnlineStore } from './online/store'
@@ -116,6 +117,7 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
   const exitPractice = async () => {
     if (exiting) return
     setExiting(true)
+    AudioManager.endPressureSession() // 结束本局压迫会话：淡出并停止环境低鸣
     try {
       const result = await api.practiceExit()
       useOnlineStore.setState({ balance: result.balance })

@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import { api, ApiError, type StartParams } from '../api/client'
 import { AudioManager, type SoundId } from '../audio/AudioManager'
-import { settleIntensity, tierOf } from './pressure'
+import { maxPressureTierOf, settleIntensity, tierOf } from './pressure'
 import { fxBus } from '../effects/fxBus'
 import { createReplayPump, REPLAY_DELAYS } from './replayPump'
 import { handPoints } from './viewPoints'
@@ -165,6 +165,18 @@ export const useGameStore = create<StoreState>((set, get) => {
 
   function bustLimit(): number {
     return get().view?.rules.bustLimit ?? 21
+  }
+
+  /**
+   * 环境低鸣会话同步：以权威快照（view）为准，庄家与所有手牌的最高倍率层级
+   * 首次达到 3 级即启动 hum——与选中手牌驱动的全局环境视觉相互独立。
+   * 幂等：beginPressureSession 同 key 不重复，updatePressureTier 只平滑重定目标。
+   */
+  function syncPressureHum() {
+    const view = get().view
+    if (!view) return
+    AudioManager.beginPressureSession(view.gameId)
+    AudioManager.updatePressureTier(maxPressureTierOf(view))
   }
 
   function refreshPoints(hand: HandDisplay) {
@@ -442,6 +454,9 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         enqueue(view.newEvents)
         cursor = view.eventCursor
+        // 新对局 = 新压迫会话：清掉上一局的 hum 状态后按初始快照重新判定
+        AudioManager.endPressureSession()
+        syncPressureHum()
       } catch (e) {
         get().pushError(e)
       }
@@ -468,6 +483,9 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         enqueue(view.newEvents)
         cursor = view.eventCursor
+        // 新对局 = 新压迫会话：清掉上一局的 hum 状态后按初始快照重新判定
+        AudioManager.endPressureSession()
+        syncPressureHum()
       } catch (e) {
         get().pushError(e)
       }
@@ -504,6 +522,7 @@ export const useGameStore = create<StoreState>((set, get) => {
     /** 轮询快照：首次直接同步；之后把新事件加入回放队列。 */
     applyPolled(view) {
       set({ view })
+      syncPressureHum()
       if (!get().display) {
         // 首次接入（例如刷新页面）：直接按权威快照构建，不回放历史。
         set({ display: displayFromView(view) })
@@ -530,6 +549,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         set({ view: view2 })
         enqueue(view2.newEvents)
         cursor = Math.max(cursor, view2.eventCursor)
+        syncPressureHum()
       } catch (e) {
         get().pushError(e)
       }
@@ -545,6 +565,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         set({ view: view2 })
         enqueue(view2.newEvents)
         cursor = Math.max(cursor, view2.eventCursor)
+        syncPressureHum()
       } catch (e) {
         get().pushError(e)
       }
@@ -558,6 +579,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         set({ view: view2 })
         enqueue(view2.newEvents)
         cursor = Math.max(cursor, view2.eventCursor)
+        syncPressureHum()
       } catch {
         /* 庄家回合可能已被服务端自动步进 */
       }

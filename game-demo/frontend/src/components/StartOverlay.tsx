@@ -29,12 +29,13 @@ export default function StartOverlay() {
         transition={{ type: 'spring', stiffness: 220, damping: 22 }}
       >
         <div className="panel-ornament" aria-hidden="true">✦</div>
-        <h1 className="start-title">五小龙</h1>
-        <p className="start-sub">FIVE DRAGONS · 暗黑哥特赌场</p>
+        <h1 className="start-title">五杰克</h1>
+        <p className="start-sub">规则介绍</p>
         <p className="start-desc">
-          A=1/11、大小王=0/10、JQK=10。每抽一张牌，该组倍率 ×2；
-          五张牌 ≤21 点触发五小龙 ×3；初始两张 21 点即 JACK，直接 ×4 收益；
-          比点时点数大者胜，同点数牌少者胜。爆牌损失 底注×倍率。
+          A=1/11、大小王=0/10、JQK=10，玩家和庄家通过比点决定胜负。
+          在手牌点数不超过21点的情况下，点数大者胜，同点数牌少者胜，胜者获得 底注×倍率 的筹码。
+          特殊牌型-五小龙：五张牌且点数 ≤21 点，倍率×3；特殊牌型-Jack：初始两张 21 点，直接获得 ×4 收益；
+          每抽一张牌，该组倍率 ×2；
         </p>
 
         <div className="start-field">
@@ -67,16 +68,12 @@ export default function StartOverlay() {
           </div>
         </div>
 
-        <div className="start-econ">底注固定 100 筹码 / 组 · 初始 5000 筹码</div>
+        <div className="start-econ">底注 100 筹码，玩家初始有 5000 筹码</div>
 
-        <button className="btn btn-start" disabled={starting} onClick={begin}>
-          {starting ? '发牌中……' : '入 局'}
-          <span className="btn-sub">DEAL ME IN</span>
+        <button className="btn-start" disabled={starting} onClick={begin}>
+          {starting ? '发牌中……' : '开始游戏'}
+          <span className="btn-sub">START</span>
         </button>
-
-        <div className="start-rules-hint">
-          规则细节见项目 README 与 docs/OPEN_QUESTIONS.md
-        </div>
       </motion.div>
     </motion.div>
   )

@@ -508,25 +508,31 @@ button {
   position: relative;
   z-index: 2;
   flex: 1;
+  /* 手牌过多时整区可滚动（滑动条兜底），不再裁切面板；
+     display:flex 使内层 stretch：内层高度恒等于 max(视口, 内容)，
+     居中不会产生滚动不可达的顶部溢出区域 */
+  display: flex;
+  overflow-y: auto;
+  overflow-x: hidden;
+  min-height: 0;
+  padding: 8px 20px;
+}
+
+.hands-zone-inner {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
   justify-content: center;
   align-content: center;
+  align-items: center;
   gap: 10px;
-  padding: 8px 20px;
+  width: 100%;
+  margin: auto;
+  /* 面板装饰（暗角/血丝辉光）刻意溢出面板边缘，但不参与滚动范围计算——
+     否则末行装饰溢出会撑大 scrollHeight，滚到底反而把面板推出可视区 */
   overflow: hidden;
-  min-height: 0;
 }
 
-.hands-zone.is-scroll {
-  flex-wrap: nowrap;
-  justify-content: flex-start;
-  overflow-x: auto;
-  overflow-y: hidden;
-}
-
-.hands-zone::-webkit-scrollbar { height: 8px; }
+.hands-zone::-webkit-scrollbar { height: 8px; width: 8px; }
 .hands-zone::-webkit-scrollbar-thumb { background: var(--gold-dim); border-radius: 4px; }
 .hands-zone::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.3); }
 
@@ -1478,13 +1484,6 @@ button {
 
 .btn-start:hover:not(:disabled) {
   box-shadow: 0 0 34px rgba(201, 164, 92, 0.45), inset 0 0 20px rgba(201, 164, 92, 0.15);
-}
-
-.start-rules-hint {
-  margin-top: 14px;
-  font-size: 11px;
-  color: var(--text-dim);
-  opacity: 0.6;
 }
 
 /* ---------- 结算横幅 ---------- */

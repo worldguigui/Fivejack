@@ -436,3 +436,51 @@ ui-drive 全绿（页面无错误）；DOM/截图核验压迫 class 随 HIT 从 
 - `RoomServiceTest.midGameLeavePushesCurrentBalanceImmediately` 随机牌序 flaky 修死：
   真实洗牌下开局随机玩家 Jack 会即时结算并推送余额（合法路径），前置 `isEmpty`
   断言改为以退出前推送数为基线、只要求退出时恰好新增一条权威值推送。
+
+## 15. 需求补充：联机补齐逐张发牌与结算印章（2026-12-02 第七轮）
+
+### 背景
+练习模式有逐张发牌节奏与结算印章（result-stamp），联机均缺失。对照文档：
+GAME_DESIGN §14.2 明确"单人模式与联机模式共用同一套……胜负动画"——缺失属于实现
+历史缺口（联机 UI 独立实现时未接），无任何文档规则支持省略。
+
+### 同步模型（回答"客户端要不要发渲染完成信号"）
+不发。服务器权威 + 渲染纯客户端表现：
+- 权威快照（game）到达立即入库；新局（gameId 变化）时渲染层（display，新增）从
+  空局起点按事件队列滞后回放，排空后与权威快照对齐；
+- 回放期间 `replaying=true` 仅在本地禁用操作输入（HIT/STAND/庄家决策/比点），
+  操作窗口 60s ≫ 回放约 4-6s；回放中到达的新快照照常替换权威层，泵排空自然对齐；
+- 各客户端本地节奏独立，发牌顺序由事件序列决定（对所有人一致），不存在跨客户端
+  渲染同步需求；断线重连/刷新首接不回放（既定规则）。
+- 服务端零改动、零新增协议消息。
+
+### 实现
+- 抽出共享回放泵 `game/replayPump.ts`（队列 + 节奏表 + busy 通知 + 排空对齐钩子），
+  练习模式与联机共用；联机用提速节奏表（CardDealt 200ms 等，多人桌整体 ≈ 4-6s）；
+- 抽出共享点数估算 `game/viewPoints.ts`（回放期间逐张更新点数显示）；
+- 联机事件应用器 `applyEventToGameView`（CardDealt/CardRevealed/Jack/五小龙/结算等
+  → GameView 形状，与练习 applyEvent 同一套表现语义）；音效/特效随回放节奏逐条触发；
+- 抽出共享结算印章 `components/SettleStamp.tsx`（练习 HandPanel 与联机 own-hand 同款；
+  withAmount=false 时联机文本只报结果：胜/Jack/负/平局）；
+- OnlineGameScreen 渲染源切到 display、回放期间操作禁用、提示"发牌中……"；
+  own-hand 印章为绝对居中盖印（own-hand 面板较矮，沿用相对偏移会溢出面板外）。
+
+### 验证
+- `npm run build`（tsc + vite）通过；
+- 联机探针 `probe-jack-sword-online.mjs` 扩至 12 断言（新增场景 E：回放中 HIT 禁用 +
+  提示发牌中 + 手牌未发满；排空后手牌发满 + 印章只报 "Jack" 无金额 + 圣剑新局重播 +
+  回放结束提示恢复），全过；
+- 练习探针（14）与滚动探针（5）回归全过（泵抽取与印章重构无行为变化）；
+- 截图：shots/v025-online-round2-{replaying,settled}.png（发牌中间态/印章落定）。
+
+### 第七轮补遗（同日）：庄家页印章 + 真实开局流回放触发修复
+- 庄家视角页面（无 own-hand）此前没有印章：OppCard 在 dealerView 下为对手手牌
+  盖紧凑印章（result-stamp-mini），文案按庄家视角翻转（玩家 Jack 胜 = 庄家"负"）；
+  玩家观察者的对手小面板保持轻量标签不重复盖章。
+- 修复真实开局流不回放的 bug：开局判定原先依赖 `cur.game !== null && gameId 变化`，
+  而真实开局前 room.view(WAITING) 已把 game 清空——发牌快照永远走直显路径。
+  改为按快照自身判定 `isRoundStartSnapshot`（含 GameStarted、OPERATION 阶段、
+  庄家暗牌未揭、所有人 ≤2 张）：刚开局的发牌批回放，中途回合/重连全量快照直显
+  （首接不回放规则保留）。此前探针 E 未发现该 bug，因其 mock 先推了一局；
+  新增场景 F（首接开局流）覆盖。
+- 联机探针扩至 13 断言全过；练习 14、滚动 5 断言回归全过；tsc + vite build 通过。

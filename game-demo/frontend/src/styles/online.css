@@ -272,10 +272,23 @@ body.body-scroll {
 .opp-card .opp-name { font-weight: 700; color: #4a3a26; margin-bottom: 4px; }
 .opp-hands { display: flex; gap: 8px; flex-wrap: wrap; }
 .opp-hand { display: flex; flex-direction: column; gap: 2px; position: relative; }
-/* 常驻手牌特效（.hand-omen / .jack-sword）垫底于内容，其余内容抬升 */
-.opp-hand > *:not(.hand-omen):not(.jack-sword) { position: relative; z-index: 1; }
+/* 常驻手牌特效（.hand-omen / .jack-sword）垫底、印章自定位，其余内容抬升 */
+.opp-hand > *:not(.hand-omen):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
 .opp-hand .mini-cards { display: flex; --mc-w: 30px; }
 .opp-hand .pts { color: #7d6c4f; }
+/* 庄家视角结算印章：以牌面行（.opp-cards）为定位基准居中盖印——
+   align-self 抵消列 flex 的默认拉伸（面板 200px 宽，牌面实际较窄，
+   对面板居中会悬在空白处）；inset+margin 双轴居中，不占用 transform
+   以免与盖章旋转动画冲突。尺寸不缩放，与玩家页印章一致（基础 .result-stamp） */
+.opp-cards { position: relative; align-self: flex-start; }
+.opp-cards .result-stamp {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: max-content;
+  z-index: 2;
+}
 
 .own-zone {
   border: 1px solid rgba(110, 86, 46, 0.45);
@@ -295,11 +308,22 @@ body.body-scroll {
   gap: 8px;
 }
 .own-hand.active { border-color: #8a6a1c; box-shadow: 0 0 10px rgba(201, 164, 92, 0.35); }
-/* 局部危险装饰/结算纱层/Jack 圣剑垫底，内容在其上（与单机 hand-panel 的分层规则一致） */
-.own-hand > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword) { position: relative; z-index: 1; }
+/* 局部危险装饰/结算纱层/Jack 圣剑/结算印章垫底或自定位，内容在其上（与单机 hand-panel 的分层规则一致） */
+.own-hand > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
 .own-hand .cards { display: flex; gap: 4px; --mc-w: 56px; }
 .own-hand .hand-meta { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #7d6c4f; }
 .own-hand .hand-actions { display: flex; gap: 8px; }
+/* 结算印章（联机 own-hand）：面板中央盖印——own-hand 面板较矮，
+   沿用相对流内偏移会把印章推出面板外，改为绝对居中（inset+margin 居中，
+   不占用 transform，framer 盖章旋转动画照常）；印章位于面板上层 */
+.own-hand .result-stamp {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: max-content;
+  z-index: 2;
+}
 
 /* ---- 选中手牌（§视觉状态系统：全局环境跟随选中的那组手牌） ----
    单机与联机共用语义：点击任意手牌即选中；选中框为金色高亮环，
@@ -375,7 +399,7 @@ body.body-scroll {
   border-radius: 16px;
   z-index: 0;
 }
-.own-hand > *:not(.hand-omen):not(.settle-veil):not(.pressure-vignette):not(.jack-sword) { position: relative; z-index: 1; }
+.own-hand > *:not(.hand-omen):not(.settle-veil):not(.pressure-vignette):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
 .own-hand.pressure-3 { box-shadow: 0 0 14px rgba(88, 16, 14, 0.35); }
 .own-hand.pressure-5 {
   box-shadow: 0 0 18px rgba(255, 176, 46, 0.55);

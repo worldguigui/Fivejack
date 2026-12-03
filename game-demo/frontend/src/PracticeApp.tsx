@@ -53,15 +53,14 @@ function HandsZone() {
   const display = useGameStore((s) => s.display)
   const cardW = useCardWidth(display?.hands.length ?? 0)
   if (!display) return null
-  const n = display.hands.length
   return (
-    <section
-      className={`hands-zone${n > 12 ? ' is-scroll' : ''}`}
-      style={{ ['--card-w' as string]: `${cardW}px` }}
-    >
-      {display.hands.map((hand, i) => (
-        <HandPanel key={hand.id} hand={hand} index={i} />
-      ))}
+    <section className="hands-zone" style={{ ['--card-w' as string]: `${cardW}px` }}>
+      {/* 内层居中布局：手牌过多时外层出现滑动条，面板不再被裁切 */}
+      <div className="hands-zone-inner">
+        {display.hands.map((hand, i) => (
+          <HandPanel key={hand.id} hand={hand} index={i} />
+        ))}
+      </div>
     </section>
   )
 }

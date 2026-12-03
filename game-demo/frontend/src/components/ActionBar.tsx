@@ -44,7 +44,7 @@ export default function ActionBar() {
                   <span className="sel-name">正在操作：第 {display.hands.indexOf(hand) + 1} 组</span>
                   <span className="sel-detail">
                     {hand.busted ? (
-                      <b className="sel-busted">已爆牌：只能停牌，等待比点</b>
+                      <b className="sel-busted">已爆牌，只能停牌</b>
                     ) : (
                       <>
                         {hand.points} 点 · 当前倍率 ×{hand.multiplier}
@@ -78,7 +78,7 @@ export default function ActionBar() {
                 停 牌<span className="btn-sub">STAND</span>
               </button>
             </div>
-            <div className="action-hint">点击牌组可切换操作目标 · 倍率按张数 1x/1x/2x/4x，五张 ≤21 点五小龙 12x、爆牌 8x · 结算 = 100×你的倍率×庄家倍率</div>
+            <div className="action-hint">点击牌组可切换操作目标</div>
           </motion.div>
         )}
 

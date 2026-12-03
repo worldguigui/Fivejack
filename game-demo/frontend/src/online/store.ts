@@ -9,11 +9,13 @@
 import { create } from 'zustand'
 import { ApiError, api } from '../api/client'
 import type { GameView, RoomView, WelcomeData, ErrorData, AuthResult } from '../net/protocol'
-import type { GameEvent } from '../game/types'
+import type { GameEvent, HandView } from '../game/types'
 import { WsClient } from '../net/ws'
 import { AudioManager, type SoundId } from '../audio/AudioManager'
 import { fxBus } from '../effects/fxBus'
 import { settleIntensity, tierOf } from '../game/pressure'
+import { createReplayPump, ONLINE_REPLAY_DELAYS } from '../game/replayPump'
+import { handPoints } from '../game/viewPoints'
 
 const TOKEN_KEY = 'fd-token'
 
@@ -29,6 +31,10 @@ export interface OnlineState {
   balance: number
   room: RoomView | null
   game: GameView | null
+  /** 渲染用视图：新局发牌回放期间滞后于权威快照，其余时间与 game 一致（§14.2 双端共用发牌节奏）。 */
+  display: GameView | null
+  /** 开局事件回放中（禁用操作输入；服务器权威，从不等待渲染）。 */
+  replaying: boolean
   queued: QueuedInfo | null
   /** 当前选中的手牌 ID（玩家选自己的手牌 / 庄家选玩家手牌）；全局环境视觉的唯一数据源。 */
   selectedHandId: string | null
@@ -185,6 +191,173 @@ function playEventFeedback(events: GameEvent[]): void {
   }
 }
 
+// ---------------------------------------------------------------------------
+// 新局开局回放（§14.2 双端共用发牌节奏；服务器权威，渲染纯客户端表现）：
+// 权威快照先行入库（game），渲染层（display）从空局开始按事件队列滞后回放，
+// 排空后与权威快照对齐。回放期间 replaying=true，UI 禁用操作输入；
+// 回放中到达的新快照照常替换 game，泵排空时自然对齐——不存在也不需要
+// "渲染完成"反向信号，各客户端本地节奏独立，互不需要同步。
+// ---------------------------------------------------------------------------
+
+/** 深拷贝渲染视图（回放每步都要新引用，zustand 才会触发重渲染）。 */
+function cloneView(v: GameView): GameView {
+  const cloneHands = (hands: HandView[]): HandView[] =>
+    hands.map((h) => ({ ...h, cards: h.cards.map((c) => ({ ...c })) }))
+  return {
+    ...v,
+    dealer: { ...v.dealer, cards: v.dealer.cards.map((c) => ({ ...c })) },
+    player: v.player ? { ...v.player, hands: cloneHands(v.player.hands) } : v.player,
+    tablePlayers: v.tablePlayers?.map((p) => ({ ...p, hands: cloneHands(p.hands) })),
+  }
+}
+
+/** 空局视图：保留座位/规则/阶段结构，手牌与庄家牌清空——开局发牌回放的起点。 */
+function blankRoundView(view: GameView): GameView {
+  const stripHands = (hands: HandView[]): HandView[] =>
+    hands.map((h) => ({
+      ...h, cards: [], visiblePoints: 0, status: 'PLAYING',
+      busted: h.busted ?? false, settled: false, result: null,
+    }))
+  return {
+    ...view,
+    dealer: { ...view.dealer, cards: [], faceUpPoints: 0, cardCount: 0 },
+    player: view.player ? { ...view.player, hands: stripHands(view.player.hands) } : view.player,
+    tablePlayers: view.tablePlayers?.map((p) => ({ ...p, hands: stripHands(p.hands) })),
+    newEvents: [],
+  }
+}
+
+/** 在渲染视图中按 handId 找手牌（本人 player.hands 与桌位 tablePlayers 可能各有一份，一并更新）。 */
+function findHands(view: GameView, handId: string): HandView[] {
+  const found: HandView[] = []
+  if (view.player) {
+    for (const h of view.player.hands) if (h.id === handId) found.push(h)
+  }
+  for (const p of view.tablePlayers ?? []) {
+    for (const h of p.hands) if (h.id === handId) found.push(h)
+  }
+  return found
+}
+
+/**
+ * 该快照是否为"刚开局"的发牌批（开局回放的判定依据）：
+ * 快照自身含 GameStarted、仍在操作阶段、庄家暗牌未揭、所有人 ≤2 张。
+ * 真实开局前 room.view(WAITING) 会把 game 清空（cur.game 为 null），因此不能只靠
+ * gameId 变化判定；中途回合/重连的全量快照（有人行动过、暗牌已揭）不满足本条件，
+ * 直接构建不回放——保留"首接/重连不回放"的既定规则。
+ */
+function isRoundStartSnapshot(view: GameView): boolean {
+  if (view.phase !== 'OPERATION') return false
+  if (!view.newEvents.some((e) => e.type === 'GameStarted')) return false
+  if (view.dealer.holeRevealed || view.dealer.cards.length > 2) return false
+  const allHands = [
+    ...(view.player?.hands ?? []),
+    ...(view.tablePlayers ?? []).flatMap((p) => p.hands),
+  ]
+  return allHands.every((h) => h.cards.length <= 2)
+}
+
+/** 把单条事件应用到渲染视图（与练习模式 applyEvent 同一套表现语义，形状为联机 GameView）。 */
+function applyEventToGameView(view: GameView, ev: GameEvent): GameView {
+  const next = cloneView(view)
+  const bustLimit = next.rules.bustLimit
+  switch (ev.type) {
+    case 'CardDealt': {
+      const card = ev.card
+        ? { suit: ev.card.suit, rank: ev.card.rank, faceUp: ev.faceUp }
+        : { suit: null, rank: null, faceUp: false }
+      if (ev.handId === 'dealer') {
+        next.dealer.cards.push(card)
+        next.dealer.cardCount = next.dealer.cards.length
+        next.dealer.faceUpPoints = handPoints(next.dealer.cards.filter((c) => c.faceUp), bustLimit)
+      } else {
+        for (const h of findHands(next, ev.handId)) {
+          h.cards.push(card)
+          h.visiblePoints = handPoints(h.cards, bustLimit)
+        }
+      }
+      break
+    }
+    case 'CardRevealed': {
+      if (ev.handId === 'dealer') {
+        const c = next.dealer.cards[ev.cardIndex]
+        if (c && ev.card) {
+          next.dealer.cards[ev.cardIndex] = { suit: ev.card.suit, rank: ev.card.rank, faceUp: true }
+          if (next.dealer.cards.every((x) => x.faceUp)) {
+            next.dealer.faceUpPoints = handPoints(next.dealer.cards, bustLimit)
+          }
+        }
+        break
+      }
+      for (const h of findHands(next, ev.handId)) {
+        const c = h.cards[ev.cardIndex]
+        if (c && ev.card) {
+          h.cards[ev.cardIndex] = { suit: ev.card.suit, rank: ev.card.rank, faceUp: true }
+          h.visiblePoints = handPoints(h.cards, bustLimit)
+        }
+      }
+      break
+    }
+    case 'MultiplierChanged':
+      for (const h of findHands(next, ev.handId)) h.multiplier = ev.newValue
+      break
+    case 'JackFormed':
+      for (const h of findHands(next, ev.handId)) h.status = 'JACK'
+      break
+    case 'FiveDragonFormed':
+      for (const h of findHands(next, ev.handId)) h.status = 'FIVE_DRAGON'
+      break
+    case 'HandBusted':
+      for (const h of findHands(next, ev.handId)) h.busted = true
+      break
+    case 'HandStood':
+      for (const h of findHands(next, ev.handId)) if (h.status === 'PLAYING') h.status = 'STAND'
+      break
+    case 'HandSettled':
+      for (const h of findHands(next, ev.handId)) {
+        h.settled = true
+        h.result = {
+          outcome: ev.outcome,
+          playerMultiplier: ev.playerMultiplier,
+          dealerMultiplier: ev.dealerMultiplier,
+          amount: ev.amount,
+          playerDelta: ev.playerDelta,
+          earlyComparison: ev.earlyComparison,
+          note: ev.note,
+        }
+      }
+      break
+    case 'BalanceChanged':
+      if (next.player && ev.playerId === next.player.id) next.player = { ...next.player, balance: ev.newBalance }
+      break
+    default:
+      break
+  }
+  return next
+}
+
+/** 开局回放泵：事件逐条应用到 display，音效/特效随回放节奏逐条触发（不批量抢播）。 */
+const roundReplay = createReplayPump({
+  apply: (ev) => {
+    const s = useOnlineStore.getState()
+    if (!s.display) return
+    useOnlineStore.setState({ display: applyEventToGameView(s.display, ev) })
+    playEventFeedback([ev])
+  },
+  onBusy: (busy) => useOnlineStore.setState({ replaying: busy }),
+  drain: () => {
+    // 排空：与权威快照对齐（消除任何漂移）
+    const view = useOnlineStore.getState().game
+    if (view) useOnlineStore.setState({ display: view })
+  },
+}, ONLINE_REPLAY_DELAYS)
+
+/** 离开/重置时清掉回放残留。 */
+function resetRoundReplay(): void {
+  roundReplay.clear()
+  useOnlineStore.setState({ display: null, replaying: false })
+}
+
 function ensureClient(token: string): WsClient {
   if (client) client.close()
   client = new WsClient(token)
@@ -196,6 +369,7 @@ function ensureClient(token: string): WsClient {
     localStorage.removeItem(TOKEN_KEY)
     client = null
     ignoredRoomId = null
+    resetRoundReplay()
     useOnlineStore.setState({
       uid: '', nickname: '', balance: 0, room: null, game: null, queued: null, connected: false,
       selectedHandId: null,
@@ -218,15 +392,21 @@ function ensureClient(token: string): WsClient {
         }
         if (!room.seats.some((s) => s.uid === useOnlineStore.getState().uid)) {
           // 不在座位上（被宽限踢出/房间解散/匹配房销毁）：清状态回大厅
+          resetRoundReplay()
           useOnlineStore.setState({ room: null, game: null, queued: null, selectedHandId: null })
           go('/lobby')
           return
+        }
+        if (room.status === 'WAITING') {
+          // 等待新局：清掉上一局的回放残留与快照
+          resetRoundReplay()
         }
         useOnlineStore.setState({
           room,
           queued: null,
           // 等待新局时清空旧局快照与选中；SETTLED 保留以便展示结算摘要
           game: room.status === 'WAITING' ? null : useOnlineStore.getState().game,
+          display: room.status === 'WAITING' ? null : useOnlineStore.getState().display,
           selectedHandId: room.status === 'WAITING' ? null : useOnlineStore.getState().selectedHandId,
         })
         go(room.status === 'WAITING' ? '/room' : '/game')
@@ -244,14 +424,30 @@ function ensureClient(token: string): WsClient {
             balance = ev.newBalance
           }
         }
-        useOnlineStore.setState({
-          game: view,
-          balance,
-          ...(newRound ? { selectedHandId: null } : {}),
-        })
-        // 服务端确认的事件 → 音效/特效反馈（首次接入的全量快照不回放历史反馈）
-        if (cur.game && cur.room && cur.room.roomId !== ignoredRoomId) {
-          playEventFeedback(view.newEvents)
+        // 开局发牌回放判定看快照本身（真实开局前 game 已被 WAITING 清空，
+        // 不能只看 gameId 变化）：刚开局的发牌批 → 回放；中途回合/重连全量快照 → 直显。
+        if ((newRound || cur.game === null) && isRoundStartSnapshot(view)) {
+          // 开局：权威快照立即入库，渲染层从空局按事件节奏回放（发牌逐张、
+          // 音效随节奏逐条触发）；replaying=true 期间 UI 禁用操作输入。
+          roundReplay.clear()
+          useOnlineStore.setState({
+            game: view,
+            balance,
+            display: blankRoundView(view),
+            ...(newRound ? { selectedHandId: null } : {}),
+          })
+          roundReplay.enqueue(view.newEvents)
+        } else {
+          useOnlineStore.setState({
+            game: view,
+            balance,
+            display: view,
+            ...(newRound ? { selectedHandId: null } : {}),
+          })
+          // 服务端确认的事件 → 音效/特效反馈（首次接入的全量快照不回放历史反馈）
+          if (cur.game && cur.room && cur.room.roomId !== ignoredRoomId) {
+            playEventFeedback(view.newEvents)
+          }
         }
         // 匹配组桌/开局时 room.view（PLAYING）先于首份 game.view 到达，
         // 期间 /game 路由守卫会因 game 为空弹回 /room；快照到达后补一次导航。
@@ -309,6 +505,8 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
   balance: 0,
   room: null,
   game: null,
+  display: null,
+  replaying: false,
   queued: null,
   selectedHandId: null,
   notice: null,
@@ -334,6 +532,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
     client?.close()
     client = null
     ignoredRoomId = null
+    resetRoundReplay()
     set({ uid: '', nickname: '', room: null, game: null, queued: null, selectedHandId: null })
     go('/')
   },
@@ -352,6 +551,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
     const cur = get()
     if (cur.room) ignoredRoomId = cur.room.roomId
     client?.send({ type: 'room.leave' })
+    resetRoundReplay()
     set({ room: null, game: null, queued: null, selectedHandId: null })
     go('/lobby')
   },
@@ -368,6 +568,7 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
     }
     // 重开的是快速匹配，不复用原房间/对局；服务端按现有匹配规则重新分配
     client?.send({ type: 'match.join', data: { role, handCount: hands } })
+    resetRoundReplay()
     set({ room: null, game: null, queued: { role }, selectedHandId: null, notice: null })
     go('/lobby')
   },

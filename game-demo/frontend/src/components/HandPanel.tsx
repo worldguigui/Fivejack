@@ -3,6 +3,7 @@ import PlayingCard from '../cards/PlayingCard'
 import { registerAnchor } from '../effects/anchors'
 import { tierOf } from '../game/pressure'
 import { handJackSwordVisible } from '../game/jackVisibility'
+import SettleStamp, { resultStampOf } from './SettleStamp'
 import { PressureVignette } from './pressure/PressureVignette'
 import { MultiplierBadge } from './pressure/MultiplierBadge'
 import { HandOmen } from './pressure/HandOmen'
@@ -17,21 +18,6 @@ const STATUS_LABELS: Record<string, string> = {
   BUST: '爆 牌',
   FIVE_DRAGON: '五小龙',
   JACK: 'J A C K',
-}
-
-function resultStamp(result: HandSettlementView): { text: string; cls: string } | null {
-  switch (result.outcome) {
-    case 'WIN':
-      return { text: `胜 +${result.playerDelta}`, cls: 'stamp-win' }
-    case 'JACK_WIN':
-      return { text: `JACK +${result.playerDelta}`, cls: 'stamp-jack' }
-    case 'LOSE':
-      return { text: `负 ${result.playerDelta}`, cls: 'stamp-lose' }
-    case 'PUSH':
-      return { text: '平局', cls: 'stamp-push' }
-    default:
-      return null
-  }
 }
 
 function HandCards({ hand }: { hand: HandDisplay }) {
@@ -70,7 +56,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
   // 所有手牌都可选中（§视觉状态系统：切换选中即切换全局环境；
   // 选中已结算手牌展示其最终结果反馈）。操作可行性仍由 ActionBar 按状态另行判断。
   const operable = hand.status === 'PLAYING' && phase === 'OPERATION'
-  const stamp = hand.result ? resultStamp(hand.result) : null
+  const stamp = hand.result ? resultStampOf(hand.result) : null
   const ribbonStatus = hand.status !== 'PLAYING' || hand.busted
     ? (hand.status === 'PLAYING' ? 'BUST' : hand.status)
     : null
@@ -159,21 +145,8 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
         )}
       </footer>
 
-      <AnimatePresence>
-        {stamp && (
-          <motion.div
-            key={stamp.text}
-            className={`result-stamp ${stamp.cls}`}
-            initial={{ scale: 2.4, opacity: 0, rotate: -14 }}
-            animate={{ scale: 1, opacity: 1, rotate: -8 }}
-            exit={{ opacity: 0 }}
-            transition={{ type: 'spring', stiffness: 200, damping: 12 }}
-          >
-            {stamp.text}
-            {hand.result && <span className="stamp-note">{hand.result.note}</span>}
-          </motion.div>
-        )}
-      </AnimatePresence>
+      {/* 结算印章（共享组件，联机 own-hand 同款） */}
+      <SettleStamp result={hand.result} withNote />
 
       {selected && (
         <motion.div

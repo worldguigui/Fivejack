@@ -11,6 +11,7 @@ import { MultiplierBadge } from '../components/pressure/MultiplierBadge'
 import { HandOmen } from '../components/pressure/HandOmen'
 import { SettleVeil } from '../components/pressure/SettleVeil'
 import { JackSword } from '../components/jack/JackSword'
+import SettleStamp from '../components/SettleStamp'
 import { TableBackdrop } from '../components/backdrop/TableBackdrop'
 import type { CardView, HandView, PlayerView } from '../game/types'
 import { useOnlineStore } from './store'
@@ -24,7 +25,7 @@ const STATUS_TEXT: Record<string, string> = {
 }
 
 const OUTCOME_TEXT: Record<string, string> = {
-  JACK_WIN: 'Jack +400',
+  JACK_WIN: 'Jack',
   WIN: '胜',
   LOSE: '负',
   PUSH: '平',
@@ -91,14 +92,18 @@ function OppCard({
         {p.hands.map((h: HandView) => {
           // 常驻手牌特效层级：未结算用公开张数推导（不泄露隐藏信息），已结算倍率公开
           const tier = h.settled ? tierOf(h.multiplier ?? 0) : tierForKnownCards(h.cards.length)
-          // 庄家视角翻转结算文案（玩家胜 = 庄家负，盈亏对称相反）
+          // 庄家视角翻转结算文案（玩家胜 = 庄家负，盈亏对称相反）；标签只报结果，不带盈亏金额
           const myOutcome = dealerView ? dealerOutcomeOf(h.result?.outcome ?? null) : h.result?.outcome ?? null
-          const myDelta = dealerView && h.result ? -h.result.playerDelta : h.result?.playerDelta ?? 0
           // 结算后的常驻特效处理（观察者视角）：庄家输掉的手牌保留深色压迫（§14.2），
           // 庄家获胜/平局以及非对手方观察者 → 特效恢复平静（危险已解除，结果由标签表达）
           const settledCls = !h.result
             ? ''
             : dealerView && myOutcome === 'LOSE' ? '' : 'settled-calm'
+          // 庄家视角的结算印章：对手手牌是庄家唯一的结算反馈面（玩家胜 = 庄家负，文案翻转）；
+          // 玩家观察者只看轻量标签，小面板不重复盖章
+          const dealerStamp = dealerView && h.result
+            ? { ...h.result, outcome: dealerOutcomeOf(h.result.outcome) ?? h.result.outcome }
+            : null
           // 他人玩家 Jack：发牌后立即结算 → 全场公开，各手牌组独立显示（§可见性表）
           const showJackSword = handJackSwordVisible({
             status: h.status,
@@ -122,7 +127,12 @@ function OppCard({
               {/* 常驻手牌特效（不选中也显示）：血丝/眼睛/荆棘/金色仪式随该组层级渐显 */}
               <HandOmen tier={tier} />
               {showJackSword && <JackSword roundKey={roundKey} />}
-              <Cards cards={h.cards} w={30} />
+              {/* 牌面行作为印章的定位基准（面板会被拉伸变宽，对面板居中会悬在空白处） */}
+              <div className="opp-cards">
+                <Cards cards={h.cards} w={30} />
+                {/* 庄家视角结算印章（盖在牌上；文案按庄家视角翻转，只报结果不带金额） */}
+                {dealerStamp && <SettleStamp result={dealerStamp} withAmount={false} />}
+              </div>
               <span className="pts">{handStatusText(h)}</span>
               {canCompare && !h.settled && h.status !== 'PLAYING' && onCompare && (
                 <button
@@ -133,9 +143,10 @@ function OppCard({
                   比点
                 </button>
               )}
-              {h.result && (
+              {/* 庄家视角已有印章表达结果，不再重复显示红绿胜负标签 */}
+              {h.result && !dealerView && (
                 <span className={`outcome-tag ${outcomeKind(myOutcome ?? '')}`} style={{ marginLeft: 6 }}>
-                  {OUTCOME_TEXT[myOutcome ?? ''] ?? myOutcome} {myDelta > 0 ? '+' : ''}{myDelta}
+                  {OUTCOME_TEXT[myOutcome ?? ''] ?? myOutcome}
                 </span>
               )}
             </div>
@@ -146,10 +157,12 @@ function OppCard({
   )
 }
 
-/** 网络对局桌面：庄家区 + 对手一览 + 自己的手牌与操作 + 庄家决策/比点操作。 */
+/** 网络对局桌面：庄家区 + 对手一览 + 自己的手牌与操作 + 庄家决策/比点操作。
+    渲染源为 display（新局发牌回放期间滞后于权威快照），逻辑判断用权威快照同源字段。 */
 export default function OnlineGameScreen() {
   const room = useOnlineStore((s) => s.room)
-  const game = useOnlineStore((s) => s.game)
+  const game = useOnlineStore((s) => s.display ?? s.game)
+  const replaying = useOnlineStore((s) => s.replaying)
   const uid = useOnlineStore((s) => s.uid)
   const nickname = useOnlineStore((s) => s.nickname)
   const balance = useOnlineStore((s) => s.balance)
@@ -218,7 +231,9 @@ export default function OnlineGameScreen() {
   }
   const ambient = ambientOfSelected(selected)
 
-  const prompt = isHouseViewer
+  const prompt = replaying
+    ? '发牌中……'
+    : isHouseViewer
     ? phase === 'DEALER_TURN'
       ? isHumanDealer
         ? '庄家回合：抽牌 / 停牌 / 提前比点（超时由系统接管）'
@@ -312,8 +327,8 @@ export default function OnlineGameScreen() {
           <div className="own-hand active" style={{ marginLeft: 'auto' }}>
             <div className="hand-meta">庄家决策（你的暗牌已翻开）</div>
             <div className="hand-actions">
-              <button className="btn-gold" onClick={() => dealerChoose('HIT')}>抽牌 HIT</button>
-              <button className="btn-ghost" onClick={() => dealerChoose('STAND')}>停牌 STAND</button>
+              <button className="btn-gold" disabled={replaying} onClick={() => dealerChoose('HIT')}>抽牌 HIT</button>
+              <button className="btn-ghost" disabled={replaying} onClick={() => dealerChoose('STAND')}>停牌 STAND</button>
             </div>
           </div>
         )}
@@ -328,7 +343,7 @@ export default function OnlineGameScreen() {
             <OppCard
               key={p.id}
               p={p}
-              canCompare={candidates.length > 0}
+              canCompare={candidates.length > 0 && !replaying}
               onCompare={dealerCompare}
               selectedId={isHumanDealer ? selectedHandId : null}
               onSelect={isHumanDealer ? selectHand : undefined}
@@ -387,22 +402,18 @@ export default function OnlineGameScreen() {
                   <MultiplierBadge multiplier={h.multiplier} tier={tierOf(h.multiplier ?? 0)} compact />
                   {/* 爆牌但未停牌：操作状态仍是 PLAYING，凭本人可见的 busted 标记如实提示 */}
                   <span>{h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status)}</span>
-                  {h.result && (
-                    <span className={`outcome-tag ${outcomeKind(h.result.outcome)}`}>
-                      {OUTCOME_TEXT[h.result.outcome] ?? h.result.outcome} {h.result.playerDelta > 0 ? '+' : ''}
-                      {h.result.playerDelta}
-                    </span>
-                  )}
                 </div>
                 {h.status === 'PLAYING' && phase === 'OPERATION' && (
                   <div className="hand-actions">
-                    {/* 操作即选中：全局环境跟随正在操作的那组手牌 */}
-                    <button className="btn-gold" disabled={!!h.busted}
+                    {/* 操作即选中：全局环境跟随正在操作的那组手牌；开局发牌回放期间禁用 */}
+                    <button className="btn-gold" disabled={replaying || !!h.busted}
                       onClick={(e) => { e.stopPropagation(); selectHand(h.id); hit(h.id) }}>抽牌 HIT</button>
-                    <button className="btn-ghost"
+                    <button className="btn-ghost" disabled={replaying}
                       onClick={(e) => { e.stopPropagation(); selectHand(h.id); stand(h.id) }}>停牌 STAND</button>
                   </div>
                 )}
+                {/* 结算印章（与练习模式 HandPanel 同一款共享组件；联机文本只报结果不带金额） */}
+                <SettleStamp result={h.result} withAmount={false} />
               </div>
               )
             })}
@@ -418,8 +429,7 @@ export default function OnlineGameScreen() {
               ownHands.filter((h) => h.result).map((h) => (
                 <div key={h.id} className="line">
                   <span>
-                    手牌 {h.id.split('-').pop()} · {h.visiblePoints} 点 · ×{h.result!.playerMultiplier}×庄{h.result!.dealerMultiplier} ·{' '}
-                    {OUTCOME_TEXT[h.result!.outcome] ?? h.result!.outcome}
+                    手牌 {h.id.split('-').pop()} · {h.visiblePoints} 点 · {OUTCOME_TEXT[h.result!.outcome] ?? h.result!.outcome}
                   </span>
                   <span className={`outcome-tag ${outcomeKind(h.result!.outcome)}`}>
                     {h.result!.playerDelta > 0 ? '+' : ''}{h.result!.playerDelta}

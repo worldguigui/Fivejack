@@ -15,11 +15,11 @@ const STATUS_LABELS: Record<string, string> = {
 }
 
 function dealerHint(phase: string | undefined, holeRevealed: boolean, status: string | null): string {
-  if (status === 'BUST') return '庄家爆牌：未爆牌组获胜、爆牌组平局'
+  if (status === 'BUST') return '庄家爆牌'
   if (status === 'FIVE_DRAGON') return '庄家组成五小龙'
-  if (status === 'JACK') return '庄家 Jack！初始两张 21 点，按 21 点正常比点'
+  if (status === 'JACK') return '庄家 Jack！初始两张 21 点'
   if (status === 'STAND') return '庄家已停牌'
-  if (phase === 'OPERATION') return '庄家静候玩家完成操作'
+  if (phase === 'OPERATION') return '等待玩家操作'
   if (phase === 'DEALER_TURN' && !holeRevealed) return '庄家即将揭开暗牌……'
   if (phase === 'DEALER_TURN') return '庄家思考是否抽牌……'
   if (phase === 'SETTLED') return '本局结束'

@@ -3,6 +3,8 @@ import { api, ApiError, type StartParams } from '../api/client'
 import { AudioManager, type SoundId } from '../audio/AudioManager'
 import { settleIntensity, tierOf } from './pressure'
 import { fxBus } from '../effects/fxBus'
+import { createReplayPump, REPLAY_DELAYS } from './replayPump'
+import { handPoints } from './viewPoints'
 import type {
   DisplayCard,
   DisplayState,
@@ -14,72 +16,6 @@ import type {
 
 /** 与后端 GameEngine.STARTING_BALANCE 对应（仅用于回放开场余额动画）。 */
 const STARTING_BALANCE = 5000
-
-/** 事件回放节奏（毫秒）。 */
-const DELAYS: Record<string, number> = {
-  GameStarted: 200,
-  PhaseChanged: 420,
-  CardDealt: 430,
-  CardRevealed: 680,
-  MultiplierChanged: 640,
-  HandStood: 480,
-  HandBusted: 780,
-  JackFormed: 1500,
-  FiveDragonFormed: 1650,
-  OperationTimedOut: 620,
-  DealerHoleRevealed: 980,
-  DealerDrew: 500,
-  DealerStood: 420,
-  DealerBusted: 980,
-  DealerFiveDragon: 1450,
-  DealerBlackjack: 1500,
-  DealerInitialTwentyOne: 980,
-  HandSettled: 980,
-  BalanceChanged: 130,
-  DeckReshuffled: 320,
-}
-
-function sleep(ms: number) {
-  return new Promise((r) => setTimeout(r, ms))
-}
-
-/** 展示用点数估算（动画期间使用，回放结束后以服务端快照为准）。
- *  与后端 HandValueCalculator 同一套自适应规则：A=1/11、王=0/10，弹性 +10 直到不超过爆牌线。 */
-const TEN_VALUE = new Set(['TEN', 'JACK', 'QUEEN', 'KING'])
-const FACE_VALUE: Record<string, number> = {
-  TWO: 2, THREE: 3, FOUR: 4, FIVE: 5, SIX: 6, SEVEN: 7, EIGHT: 8, NINE: 9,
-}
-
-function basePoints(cards: DisplayCard[]): { total: number; flexible: number } {
-  let total = 0
-  let flexible = 0
-  for (const c of cards) {
-    if (!c.faceUp || !c.rank) continue
-    if (c.rank === 'ACE') {
-      total += 1
-      flexible++
-    } else if (c.rank === 'JOKER_SMALL' || c.rank === 'JOKER_BIG') {
-      total += 0
-      flexible++
-    } else if (TEN_VALUE.has(c.rank)) {
-      total += 10
-    } else {
-      total += FACE_VALUE[c.rank] ?? 0
-    }
-  }
-  return { total, flexible }
-}
-
-function handPoints(cards: DisplayCard[], bustLimit: number): number {
-  const { total, flexible } = basePoints(cards)
-  let value = total
-  let remaining = flexible
-  while (remaining > 0 && value + 10 <= bustLimit) {
-    value += 10
-    remaining--
-  }
-  return value
-}
 
 function displayFromView(view: GameView): DisplayState {
   return {
@@ -143,7 +79,6 @@ function displayEquals(a: DisplayState, b: DisplayState): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
 
-let pumping = false
 let tickerSeq = 0
 /** 已消费的事件游标（对应服务端事件流下标，用于增量拉取）。 */
 let cursor = 0
@@ -183,17 +118,31 @@ export const useGameStore = create<StoreState>((set, get) => {
   // 内部辅助
   // ------------------------------------------------------------------
 
-  function currentQueue(): GameEvent[] {
-    // queue 不放入 zustand state：避免高频 set 触发渲染，仅供泵消费。
-    return queue
-  }
-
-  const queue: GameEvent[] = []
+  // 事件回放泵（共享实现，联机开局回放同款）：queue 不放入 zustand state，
+  // 避免高频 set 触发渲染；busy 由泵经 onBusy 通知。
+  const replay = createReplayPump({
+    apply: (ev) => applyEvent(ev),
+    onBusy: (busy) => set({ busy }),
+    drain: () => {
+      // 回放完成：与最新权威快照对齐（消除任何漂移）
+      const view = get().view
+      const display = get().display
+      if (view && display && !displayEquals(display, displayFromView(view))) {
+        set({ display: displayFromView(view) })
+      }
+      // 默认选中：仅当选中为空或指向已不存在的手牌（新局）时补选第一组可操作手牌。
+      // 用户显式选中的停牌/爆牌/已结算手牌不会被抢占——环境视觉与结果反馈跟随其选中。
+      const sel = get().selectedId
+      const hands = get().display?.hands ?? []
+      if (!sel || !hands.some((h) => h.id === sel)) {
+        const activeHands = hands.filter((h) => h.status === 'PLAYING')
+        set({ selectedId: activeHands[0]?.id ?? null })
+      }
+    },
+  }, REPLAY_DELAYS)
 
   function enqueue(events: GameEvent[]) {
-    if (events.length === 0) return
-    queue.push(...events)
-    void pump()
+    replay.enqueue(events)
   }
 
   function updateHand(handId: string, mutate: (h: HandDisplay) => void) {
@@ -226,14 +175,14 @@ export const useGameStore = create<StoreState>((set, get) => {
   function applyEvent(ev: GameEvent) {
     switch (ev.type) {
       case 'GameStarted':
-        get().pushTicker(`对局开始：${ev.handCount} 组手牌（底注 ${ev.baseBet} 仅作结算基数，不预扣）`, 'info')
+        get().pushTicker(`对局开始：${ev.handCount} 组手牌（底注 ${ev.baseBet}）`, 'info')
         break
 
       case 'PhaseChanged':
         AudioManager.play('phase')
         get().pushTicker(
           ev.newPhase === 'DEALER_TURN'
-            ? '所有手牌已结束操作，进入庄家回合'
+            ? '进入庄家回合'
             : ev.newPhase === 'SETTLED'
               ? '本局结算完成'
               : '进入操作阶段',
@@ -325,7 +274,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         AudioManager.play('bust')
         fxBus.emit({ effect: 'bust', anchorId: ev.handId, intensity: 0.7 })
         // 爆牌≠结算：停止抽牌、可停牌，胜负待庄家比点确认（§5.2）
-        get().pushTicker(`${ev.handId} 爆牌（${ev.points} 点）！停止抽牌，可停牌等待比点`, 'bad')
+        get().pushTicker(`${ev.handId} 爆牌（${ev.points} 点）！`, 'bad')
         break
       }
 
@@ -335,7 +284,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: ev.handId, intensity: 1 })
-        get().pushTicker(`★ JACK！${ev.handId} 初始两张 21 点，固定收益 ${ev.bonus}！`, 'epic')
+        get().pushTicker(`JACK！${ev.handId} 初始两张 21 点，固定收益 ${ev.bonus}！`, 'epic')
         break
 
       case 'FiveDragonFormed':
@@ -386,7 +335,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('dealerBust')
         fxBus.emit({ effect: 'dealerbust', anchorId: 'dealer', intensity: 1 })
-        get().pushTicker(`庄家爆牌（${ev.total} 点）！所有未比点手牌获胜`, 'good')
+        get().pushTicker(`庄家爆牌（${ev.total} 点）！`, 'good')
         break
 
       case 'DealerFiveDragon':
@@ -404,7 +353,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: 'dealer', intensity: 0.6 })
-        get().pushTicker(`庄家 Jack（${ev.total} 点）！按 21 点正常比点`, 'info')
+        get().pushTicker(`庄家 Jack（${ev.total} 点）！`, 'info')
         break
 
       case 'HandSettled': {
@@ -425,21 +374,21 @@ export const useGameStore = create<StoreState>((set, get) => {
             AudioManager.play('win')
             fxBus.emit({ effect: 'win', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
             get().pushTicker(
-              `${ev.handId} 胜利！${ev.amount > 0 ? `收益 +${ev.playerDelta}（100×${ev.playerMultiplier}×${ev.dealerMultiplier}）` : ''}`,
+              `${ev.handId} 胜利${ev.playerDelta > 0 ? `，收益 +${ev.playerDelta}` : ''}`,
               'good')
             break
           case 'JACK_WIN':
-            get().pushTicker(`${ev.handId} JACK 收益 +${ev.playerDelta}（固定）`, 'epic')
+            get().pushTicker(`${ev.handId} Jack，收益 +${ev.playerDelta}`, 'epic')
             break
           case 'LOSE':
             AudioManager.play('lose')
             fxBus.emit({ effect: 'lose', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
-            get().pushTicker(`${ev.handId} 落败，支付 ${-ev.playerDelta}（100×${ev.playerMultiplier}×${ev.dealerMultiplier}）`, 'bad')
+            get().pushTicker(`${ev.handId} 落败，支付 ${-ev.playerDelta}`, 'bad')
             break
           case 'PUSH':
             AudioManager.play('push')
             fxBus.emit({ effect: 'push', anchorId: ev.handId, intensity: 0.6 })
-            get().pushTicker(`${ev.handId} 平局，不发生筹码转移（${ev.note}）`, 'neutral')
+            get().pushTicker(`${ev.handId} 平局`, 'neutral')
             break
         }
         break
@@ -463,40 +412,6 @@ export const useGameStore = create<StoreState>((set, get) => {
     }
   }
 
-  /**
-   * 事件泵：按序回放事件（更新状态 → 特效 → 音效 → 节奏间隔），
-   * 排空后与权威快照对齐，保证动画不会造成前后端状态不一致。
-   */
-  async function pump() {
-    if (pumping) return
-    pumping = true
-    set({ busy: true })
-    try {
-      while (queue.length > 0) {
-        const ev = queue.shift() as GameEvent
-        applyEvent(ev)
-        await sleep(DELAYS[ev.type] ?? 150)
-      }
-      // 回放完成：与最新权威快照对齐（消除任何漂移）
-      const view = get().view
-      const display = get().display
-      if (view && display && !displayEquals(display, displayFromView(view))) {
-        set({ display: displayFromView(view) })
-      }
-      // 默认选中：仅当选中为空或指向已不存在的手牌（新局）时补选第一组可操作手牌。
-      // 用户显式选中的停牌/爆牌/已结算手牌不会被抢占——环境视觉与结果反馈跟随其选中。
-      const sel = get().selectedId
-      const hands = get().display?.hands ?? []
-      if (!sel || !hands.some((h) => h.id === sel)) {
-        const activeHands = hands.filter((h) => h.status === 'PLAYING')
-        set({ selectedId: activeHands[0]?.id ?? null })
-      }
-    } finally {
-      pumping = false
-      set({ busy: false })
-    }
-  }
-
   // ------------------------------------------------------------------
   // 对外 action
   // ------------------------------------------------------------------
@@ -516,7 +431,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       AudioManager.setVolume(get().volume)
       try {
         const view = await api.start(params)
-        queue.length = 0
+        replay.clear()
         cursor = 0
         set({
           view,
@@ -542,7 +457,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       freshRestartPending = false
       try {
         const view = await api.restart()
-        queue.length = 0
+        replay.clear()
         cursor = 0
         set({
           view,

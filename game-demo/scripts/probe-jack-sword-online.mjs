@@ -196,7 +196,7 @@ async function run() {
   })
   check('O4 重复快照后圣剑不重建、入场动画不重播', o4.present && o4.count === 1 && o4.arrival === 'finished', JSON.stringify(o4))
 
-  await page.close()
+  // 玩家页保留到场景 E（新局回放）结束后再关闭
 
   // =========================================================
   // 人类庄视角页（u-dealer）：暗牌阶段即可见自己的圣剑
@@ -238,10 +238,184 @@ async function run() {
   check('O5 人类庄视角：自己暗牌阶段即可见圣剑（庄家侧可见性）', o5.ok, o5.detail)
   const o5b = await dpage.evaluate(() => document.querySelectorAll('.opp-hand .jack-sword').length)
   check('O5b 人类庄同时看到对手 Jack 圣剑（玩家 Jack 判定后双方可见）', o5b === 2, `count=${o5b}`)
-  await sleep(600)
+
+  // ---- 场景 G：庄家页面对手手牌的结算印章（文案按庄家视角翻转） ----
+  const g1 = await waitFor('庄家页对手印章出现', async () => {
+    const st = await dpage.evaluate(() => {
+      const stamps = [...document.querySelectorAll('.opp-hand .result-stamp')]
+      return { count: stamps.length, texts: stamps.map((s) => s.textContent) }
+    })
+    return st.count === 2 && st.texts.every((t) => t === '负')
+      ? { ok: true, detail: JSON.stringify(st) } : { ok: false, detail: JSON.stringify(st) }
+  })
+  check('G1 庄家页对手手牌盖章且文案翻转为 "负"（玩家 Jack 胜 = 庄家负）', g1.ok, g1.detail)
+  await sleep(400)
   await dpage.screenshot({ path: OUT + 'v025-online-human-dealer-hole-jack.png' })
 
   await dpage.close()
+
+  // =========================================================
+  // 场景 F：玩家页首接开局（cur.game 为 null，真实开局流）→ 逐张发牌回放
+  // =========================================================
+  console.log('F. 玩家页首接开局回放（真实开局流：WAITING 清空后 game 为 null）')
+  const fresh = await setupPage(browser, 'u-fresh', '首接探针')
+  const { page: fpage, push: fpush } = fresh
+  fpush({ type: 'welcome', data: { uid: 'u-fresh', nickname: '首接探针', balance: 4000 } })
+  fpush({
+    type: 'room.view',
+    data: {
+      ...roomView,
+      hostUid: 'u-fresh',
+      humanDealerId: null,
+      seats: [
+        { uid: 'u-fresh', nickname: '首接探针', role: 'PLAYER', handCount: 1, online: true, balance: 4000, deadlineRemainingMs: null },
+      ],
+    },
+  })
+  const startEvents = [
+    { type: 'GameStarted', gameId: 'g-fresh-round', handCount: 1, baseBet: 100, operationSeconds: 60, operationDeadlineMs: Date.now() + 60000 },
+    { type: 'CardDealt', handId: 'dealer', ownerId: 'dealer', card: null, faceUp: false },
+    { type: 'CardDealt', handId: 'hand-u-fresh-1', ownerId: 'u-fresh', card: { suit: 'CLUBS', rank: 'ACE' }, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-fresh-1', cardIndex: 0, card: { suit: 'CLUBS', rank: 'ACE' } },
+    { type: 'CardDealt', handId: 'dealer', ownerId: 'dealer', card: null, faceUp: false },
+    { type: 'CardDealt', handId: 'hand-u-fresh-1', ownerId: 'u-fresh', card: { suit: 'CLUBS', rank: 'SEVEN' }, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-fresh-1', cardIndex: 1, card: { suit: 'CLUBS', rank: 'SEVEN' } },
+  ]
+  const freshView = {
+    gameId: 'g-fresh-round',
+    phase: 'OPERATION',
+    baseBet: 100,
+    rules: { bustLimit: 21, fiveDragonCardCount: 5, baseBet: 100, jackFixedBonus: 400, minHands: 1, maxHands: 8, withJokers: true },
+    viewerPlayerId: 'u-fresh',
+    dealer: hiddenDealer(),
+    player: {
+      id: 'u-fresh', name: '首接探针', balance: 4000,
+      hands: [handView('hand-u-fresh-1', [upCard('CLUBS', 'ACE'), upCard('CLUBS', 'SEVEN')], { visiblePoints: 18 })],
+    },
+    countdown: { deadlineEpochMs: Date.now() + 60000, remainingMs: 60000, durationMs: 60000, timedOut: false },
+    eventCursor: 7,
+    deckRemaining: 44,
+    tablePlayers: [{
+      id: 'u-fresh', name: '首接探针', balance: null,
+      hands: [handView('hand-u-fresh-1', [upCard('CLUBS', 'ACE'), upCard('CLUBS', 'SEVEN')], { visiblePoints: 18 })],
+    }],
+    humanDealerId: null,
+    compareCandidates: [],
+    newEvents: startEvents,
+  }
+  fpush({ type: 'game.view', data: freshView })
+  await fpage.waitForURL('**/game', { timeout: 8000 })
+
+  // 回放进行中：提示发牌中、手牌未发满（F 场景事件少，回放仅约 1.4s，测量点提前）
+  await sleep(400)
+  const f1 = await fpage.evaluate(() => {
+    const prompt = document.querySelector('.prompt-line')
+    return {
+      prompt: prompt?.textContent ?? '',
+      ownCards: document.querySelectorAll('.own-hand .card-wrap').length,
+    }
+  })
+  check('F1 首接开局回放进行中：提示发牌中 + 手牌未发满',
+    f1.prompt.includes('发牌') && f1.ownCards < 2, JSON.stringify(f1))
+  // 排空后对齐
+  const f2 = await waitFor('首接回放排空', async () => {
+    const st = await fpage.evaluate(() => ({
+      ownCards: document.querySelectorAll('.own-hand .card-wrap').length,
+      prompt: document.querySelector('.prompt-line')?.textContent ?? '',
+    }))
+    return st.ownCards === 2 && !st.prompt.includes('发牌')
+      ? { ok: true, detail: JSON.stringify(st) } : { ok: false, detail: JSON.stringify(st) }
+  }, 20000)
+  check('F2 首接回放排空对齐：手牌发满 + 提示恢复', f2.ok, f2.detail)
+  await fpage.close()
+
+  // =========================================================
+  // 场景 E：新局（gameId 变化）→ 开局发牌逐张回放 + 结算印章
+  // =========================================================
+  console.log('E. 新局开局回放（逐张发牌）+ 结算印章')
+  const dealEvents = [
+    { type: 'GameStarted', gameId: 'g-online-round2', handCount: 1, baseBet: 100, operationSeconds: 60, operationDeadlineMs: Date.now() + 60000 },
+    { type: 'CardDealt', handId: 'dealer', ownerId: 'dealer', card: null, faceUp: false },
+    { type: 'CardDealt', handId: 'hand-u-me-1', ownerId: 'u-me', card: { suit: 'SPADES', rank: 'ACE' }, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-me-1', cardIndex: 0, card: { suit: 'SPADES', rank: 'ACE' } },
+    { type: 'CardDealt', handId: 'hand-u-opp-1', ownerId: 'u-opp', card: null, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-opp-1', cardIndex: 0, card: null },
+    { type: 'CardDealt', handId: 'hand-u-opp-2', ownerId: 'u-opp', card: null, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-opp-2', cardIndex: 0, card: null },
+    { type: 'CardDealt', handId: 'dealer', ownerId: 'dealer', card: null, faceUp: false },
+    { type: 'CardDealt', handId: 'hand-u-me-1', ownerId: 'u-me', card: { suit: 'SPADES', rank: 'KING' }, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-me-1', cardIndex: 1, card: { suit: 'SPADES', rank: 'KING' } },
+    { type: 'CardDealt', handId: 'hand-u-opp-1', ownerId: 'u-opp', card: null, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-opp-1', cardIndex: 1, card: null },
+    { type: 'CardDealt', handId: 'hand-u-opp-2', ownerId: 'u-opp', card: null, faceUp: false },
+    { type: 'CardRevealed', handId: 'hand-u-opp-2', cardIndex: 1, card: null },
+    { type: 'JackFormed', handId: 'hand-u-me-1', bonus: 400 },
+    { type: 'JackFormed', handId: 'hand-u-opp-1', bonus: 400 },
+    { type: 'JackFormed', handId: 'hand-u-opp-2', bonus: 400 },
+    { type: 'HandSettled', handId: 'hand-u-me-1', outcome: 'JACK_WIN', playerMultiplier: 1, dealerMultiplier: 1, amount: 400, playerDelta: 400, dealerDelta: -400, earlyComparison: false, note: 'Jack 固定收益' },
+    { type: 'HandSettled', handId: 'hand-u-opp-1', outcome: 'JACK_WIN', playerMultiplier: 1, dealerMultiplier: 1, amount: 400, playerDelta: 400, dealerDelta: -400, earlyComparison: false, note: 'Jack 固定收益' },
+    { type: 'HandSettled', handId: 'hand-u-opp-2', outcome: 'JACK_WIN', playerMultiplier: 1, dealerMultiplier: 1, amount: 400, playerDelta: 400, dealerDelta: -400, earlyComparison: false, note: 'Jack 固定收益' },
+  ]
+  const round2Hands = [
+    handView('hand-u-me-1', [upCard('SPADES', 'ACE'), upCard('SPADES', 'KING')],
+      { visiblePoints: 21, status: 'JACK', settled: true, result: jackResult }),
+  ]
+  const round2OppHands = [
+    handView('hand-u-opp-1', [upCard('SPADES', 'ACE'), upCard('SPADES', 'KING')],
+      { visiblePoints: 21, status: 'JACK', settled: true, result: jackResult }),
+    handView('hand-u-opp-2', [upCard('HEARTS', 'ACE'), upCard('HEARTS', 'KING')],
+      { visiblePoints: 21, status: 'JACK', settled: true, result: jackResult }),
+  ]
+  const round2View = gameView({
+    viewerId: 'u-me',
+    dealer: hiddenDealer(),
+    oppHands: round2OppHands,
+    myHands: round2Hands,
+    newEvents: dealEvents,
+    eventCursor: 21,
+    balance: 4400,
+  })
+  round2View.gameId = 'g-online-round2'
+  push({ type: 'game.view', data: round2View })
+
+  // 回放进行中：操作禁用 + 提示"发牌中" + 手牌尚未发满
+  await sleep(1200)
+  const e1 = await page.evaluate(() => {
+    const btn = document.querySelector('.own-hand .btn-gold')
+    const prompt = document.querySelector('.prompt-line')
+    const ownCards = document.querySelectorAll('.own-hand .card-wrap').length
+    return {
+      hitDisabled: btn ? btn.disabled : null,
+      prompt: prompt?.textContent ?? '',
+      ownCards,
+    }
+  })
+  check('E1 回放中：HIT 禁用 + 提示发牌中 + 手牌未发满',
+    e1.hitDisabled === true && e1.prompt.includes('发牌') && e1.ownCards < 2, JSON.stringify(e1))
+  await page.screenshot({ path: OUT + 'v025-online-round2-replaying.png' })
+
+  // 排空后：与权威快照对齐——手牌发满、印章出现且只报 "Jack"（不带金额）、圣剑新局重播
+  const e2 = await waitFor('回放排空对齐', async () => {
+    const st = await page.evaluate(() => {
+      const ownCards = document.querySelectorAll('.own-hand .card-wrap').length
+      const stamp = document.querySelector('.own-hand .result-stamp')
+      const sword = document.querySelector('.own-hand .jack-sword')
+      const prompt = document.querySelector('.prompt-line')
+      return {
+        ownCards,
+        stampText: stamp?.textContent ?? '',
+        hasSword: !!sword,
+        prompt: prompt?.textContent ?? '',
+      }
+    })
+    return st.ownCards === 2 && st.stampText.includes('Jack') && !st.stampText.includes('400')
+      && st.hasSword && !st.prompt.includes('发牌')
+      ? { ok: true, detail: JSON.stringify(st) } : { ok: false, detail: JSON.stringify(st) }
+  }, 20000)
+  check('E2 排空对齐：手牌发满 + 印章只报 "Jack"（无金额）+ 圣剑新局重播 + 回放结束', e2.ok, e2.detail)
+  await sleep(600)
+  await page.screenshot({ path: OUT + 'v025-online-round2-settled.png' })
+  await page.close()
   await browser.close()
   console.log(failures === 0 ? '\n全部通过 ✓' : `\n${failures} 项失败 ✗`)
   process.exit(failures === 0 ? 0 : 1)

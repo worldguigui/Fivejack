@@ -423,23 +423,23 @@ button {
 .points-num {
   font-size: 22px;
   font-weight: 700;
-  color: var(--gold-bright);
+  color: #e8c97a;
   text-shadow: 0 0 10px rgba(230, 199, 138, 0.35);
 }
 
 .points-unit {
   font-size: 11px;
-  color: var(--text-dim);
+  color: #e6dcc0;
 }
 
 .points-cards {
   font-size: 11px;
-  color: var(--text-dim);
+  color: #e6dcc0;
 }
 
 .points-note {
   font-size: 11px;
-  color: var(--text-dim);
+  color: #e6dcc0;
 }
 
 .points-bust .points-num {
@@ -1223,9 +1223,9 @@ button {
   font-size: 20px;
   font-weight: 700;
   letter-spacing: 8px;
-  color: var(--text);
-  background: linear-gradient(180deg, #2b1714, #180d0b);
-  border: 1.5px solid var(--gold-dim);
+  color: #241d10;
+  background: linear-gradient(180deg, #d3b06a, #a9853f);
+  border: 1.5px solid #8a6a1c;
   border-radius: 8px;
   cursor: pointer;
   transition: all 0.22s;
@@ -1234,7 +1234,7 @@ button {
 .btn-sub {
   font-size: 9.5px;
   letter-spacing: 3px;
-  color: var(--text-dim);
+  color: #5c4a1e;
   font-weight: 400;
 }
 
@@ -1255,17 +1255,19 @@ button {
 }
 
 .btn-hit {
-  border-color: rgba(163, 38, 56, 0.8);
-  background: linear-gradient(180deg, #381414, #1d0a0a);
+  border-color: #8a6a1c;
+  background: linear-gradient(180deg, #d3b06a, #a9853f);
 }
 
 .btn-hit:hover:not(:disabled) {
-  border-color: var(--crimson-bright);
-  box-shadow: 0 0 22px rgba(212, 53, 42, 0.45), inset 0 0 14px rgba(212, 53, 42, 0.15);
+  border-color: #a9802a;
+  box-shadow: 0 0 22px rgba(201, 164, 92, 0.45), inset 0 0 14px rgba(201, 164, 92, 0.2);
 }
 
 .btn-stand {
   border-color: rgba(201, 164, 92, 0.7);
+  background: transparent;
+  color: #4a3a26;
 }
 
 .btn-ghost {
@@ -1275,8 +1277,8 @@ button {
 }
 
 .btn-again {
-  border-color: var(--gold);
-  background: linear-gradient(180deg, #3a2416, #20120a);
+  border-color: #8a6a1c;
+  background: linear-gradient(180deg, #d3b06a, #a9853f);
 }
 
 .action-dealer,
@@ -1478,8 +1480,9 @@ button {
   font-size: 23px;
   letter-spacing: 16px;
   text-indent: 16px;
-  border-color: var(--gold);
-  background: linear-gradient(180deg, #452517, #241108);
+  border-color: #8a6a1c;
+  color: #241d10;
+  background: linear-gradient(180deg, #d3b06a, #a9853f);
 }
 
 .btn-start:hover:not(:disabled) {

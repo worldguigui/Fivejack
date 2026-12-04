@@ -18,7 +18,7 @@ export default function TopBar() {
     <header className="topbar">
       <div className="brand">
         <div className="brand-text">
-          <span className="brand-title">五黑</span>
+          <span className="brand-title">五杰克</span>
           <span className="brand-sub">FIVE JACK</span>
         </div>
       </div>

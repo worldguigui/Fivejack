@@ -20,12 +20,12 @@ const STATUS_TEXT: Record<string, string> = {
   PLAYING: '操作中',
   STAND: '已停牌',
   FIVE_DRAGON: '五小龙',
-  JACK: 'Jack',
+  JACK: 'JACK',
   BUST: '爆牌',
 }
 
 const OUTCOME_TEXT: Record<string, string> = {
-  JACK_WIN: 'Jack',
+  JACK_WIN: 'JACK',
   WIN: '胜',
   LOSE: '负',
   PUSH: '平',
@@ -253,7 +253,7 @@ export default function OnlineGameScreen() {
           : ''
     : phase === 'OPERATION'
       ? myActiveHands.length > 0
-        ? '你的回合：对手牌执行 抽牌 / 停牌'
+        ? '你的回合：抽牌或停牌'
         : '已停牌，等待其他玩家与庄家…'
       : phase === 'DEALER_TURN'
         ? '庄家行动中…'
@@ -325,7 +325,7 @@ export default function OnlineGameScreen() {
                 : `暗牌 ×${game.dealer.cardCount} · 倍率 ×${game.dealer.multiplier}`}
             </span>
             {game.dealer.status && (
-              <span className="points-pill" style={{ marginLeft: 6 }}>{game.dealer.status}</span>
+              <span className="points-pill" style={{ marginLeft: 6 }}>{STATUS_TEXT[game.dealer.status] ?? game.dealer.status}</span>
             )}
           </div>
         </div>

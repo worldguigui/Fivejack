@@ -117,7 +117,7 @@ public class MatchmakingService {
             // §16.3：余额 < 0 禁止快速匹配（含庄家身份）；= 0 放行。
             if (fresh.balance() < 0) {
                 throw new GameRuleException(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP,
-                        "余额为负（当前 " + fresh.balance() + "），不能参与快速匹配");
+                        "筹码为负，暂不能参与匹配，请先通过单人模式恢复筹码");
             }
             // 一人一座：仍在房间（含结算保留期）不得进入匹配队列，避免双重身份
             if (roomService.isInRoom(user.uid())) {
@@ -263,8 +263,7 @@ public class MatchmakingService {
     private void notifyPvpIneligible(String uid, long balance) {
         registry.send(uid, envelope(new RoomService.Envelope("error", Map.of(
                 "code", GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP,
-                "message", "余额为负（当前 " + balance + "），不能参与 PVP 对局，"
-                        + "请先通过单人模式恢复筹码"))));
+                "message", "筹码为负，暂不能参与对局，请先通过单人模式恢复筹码"))));
         registry.send(uid, envelope(new RoomService.Envelope("balance.sync", Map.of("balance", balance))));
     }
 

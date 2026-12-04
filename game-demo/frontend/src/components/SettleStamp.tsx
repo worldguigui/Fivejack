@@ -6,7 +6,7 @@ import type { HandSettlementView } from '../game/types'
  * 结算落定时以 spring 盖章动画压在手牌面板上并保持可见。
  *
  * 文本规则（§文本简化）：withAmount=true（练习模式默认）保留盈亏数字；
- * withAmount=false（联机）只报结果——Jack 牌型只显示 "Jack"，不带 ×400/"固定收益"。
+ * withAmount=false（联机）只报结果——JACK 牌型只显示 "JACK"，不带 +400/"固定收益"。
  */
 
 export function resultStampOf(
@@ -17,7 +17,7 @@ export function resultStampOf(
     case 'WIN':
       return { text: withAmount ? `胜 +${result.playerDelta}` : '胜', cls: 'stamp-win' }
     case 'JACK_WIN':
-      return { text: withAmount ? `JACK +${result.playerDelta}` : 'Jack', cls: 'stamp-jack' }
+      return { text: withAmount ? `JACK +${result.playerDelta}` : 'JACK', cls: 'stamp-jack' }
     case 'LOSE':
       return { text: withAmount ? `负 ${result.playerDelta}` : '负', cls: 'stamp-lose' }
     case 'PUSH':

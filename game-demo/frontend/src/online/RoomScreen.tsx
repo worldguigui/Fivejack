@@ -33,7 +33,7 @@ export default function RoomScreen() {
           房号 <span className="rid">{room.roomId}</span>
           <span style={{ marginLeft: 14, fontSize: 13 }}>
             {room.status === 'WAITING' ? '等待开局' : room.status === 'SETTLED' ? `第 ${room.round} 局已结算` : '对局中'}
-            {' · '}底注 {room.baseBet}（仅作结算基数，不预扣） · 庄家决策窗 {room.operationSeconds}s · 第 {Math.max(room.round, 1)} 局
+            {' · '}底注 {room.baseBet} · 庄家决策窗 {room.operationSeconds}s · 第 {Math.max(room.round, 1)} 局
           </span>
         </div>
         <div className="seats">
@@ -88,7 +88,7 @@ export default function RoomScreen() {
               {room.round === 0 ? '开始游戏' : '再来一局'}
             </button>
             <span style={{ fontSize: 13, color: '#b8ac8d' }}>
-              需要至少一名玩家坐桌；庄家与玩家共用账号筹码，结算按双方倍率对称支付（允许负数）
+              至少需要一名玩家坐桌；输赢按双方倍率结算
             </span>
           </div>
         </section>
@@ -96,7 +96,7 @@ export default function RoomScreen() {
       {room.status !== 'PLAYING' && !isHost && (
         <section className="online-panel">
           <p style={{ fontSize: 13, color: '#b8ac8d', margin: 0 }}>
-            等待房主开局…（断线重连会保留座位；局间断线自动 STAND，局间宽限 60 秒）
+            等待房主开局…（掉线会自动停牌，重连即可继续）
           </p>
         </section>
       )}

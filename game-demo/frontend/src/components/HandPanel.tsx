@@ -15,9 +15,9 @@ import type { HandDisplay, HandSettlementView } from '../game/types'
 const STATUS_LABELS: Record<string, string> = {
   PLAYING: '操作中',
   STAND: '待比点',
-  BUST: '爆 牌',
+  BUST: '爆牌',
   FIVE_DRAGON: '五小龙',
-  JACK: 'J A C K',
+  JACK: 'JACK',
 }
 
 function HandCards({ hand }: { hand: HandDisplay }) {

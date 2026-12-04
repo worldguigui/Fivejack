@@ -205,10 +205,10 @@ export const useGameStore = create<StoreState>((set, get) => {
         AudioManager.play('phase')
         get().pushTicker(
           ev.newPhase === 'DEALER_TURN'
-            ? '进入庄家回合'
+            ? '庄家行动中'
             : ev.newPhase === 'SETTLED'
               ? '本局结算完成'
-              : '进入操作阶段',
+              : '该你出牌了',
           'info',
         )
         break
@@ -376,7 +376,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: 'dealer', intensity: 0.6 })
-        get().pushTicker(`庄家 Jack（${ev.total} 点）！`, 'info')
+        get().pushTicker(`庄家 JACK（${ev.total} 点）！`, 'info')
         break
 
       case 'HandSettled': {
@@ -401,7 +401,7 @@ export const useGameStore = create<StoreState>((set, get) => {
               'good')
             break
           case 'JACK_WIN':
-            get().pushTicker(`${handLabel(ev.handId)} Jack，收益 +${ev.playerDelta}`, 'epic')
+            get().pushTicker(`${handLabel(ev.handId)} JACK，收益 +${ev.playerDelta}`, 'epic')
             break
           case 'LOSE':
             AudioManager.play('lose')

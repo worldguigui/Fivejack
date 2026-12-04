@@ -29,7 +29,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
   // 余额以 balance.sync 推送的服务端权威值为准；= 0 不受限。
   const negativeBalance = balance < 0
   const pvpBlockedHint = negativeBalance
-    ? '当前筹码为负，无法匹配。请先通过单人模式恢复筹码。'
+    ? '筹码为负，暂不能匹配。先去练习模式赢回来吧。'
     : null
 
   useEffect(() => {
@@ -56,7 +56,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
         {queued ? (
           <div className="online-row">
             <span style={{ color: '#e3cf9e' }}>
-              匹配中（{queued.role === 'DEALER' ? '庄家' : '玩家'}）… 满 5 人立即开局，3 秒后 2 人也可开局
+              匹配中（{queued.role === 'DEALER' ? '庄家' : '玩家'}）… 满 5 人立即开局，或等满 3 秒后 2 人即可开局
             </span>
             <button className="btn-ghost" onClick={cancelMatch}>取消</button>
           </div>
@@ -90,7 +90,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
         <div className="online-row">
           <label style={{ fontSize: 13, display: 'flex', gap: 6, alignItems: 'center' }}>
             <input type="checkbox" checked={allowDealer} onChange={(e) => setAllowDealer(e.target.checked)} />
-            开启人类庄家位（庄家占座，用账号筹码真实结算）
+            开启真人庄家座位
           </label>
           <span style={{ fontSize: 13 }}>手牌组数：</span>
           <div className="chips">

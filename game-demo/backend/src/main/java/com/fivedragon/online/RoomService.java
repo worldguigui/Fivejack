@@ -102,7 +102,7 @@ public class RoomService {
     private static void requirePvpEligible(UserRecord user) {
         if (user.balance() < 0) {
             throw new GameRuleException(GameRuleException.CHIPS_INSUFFICIENT_FOR_PVP,
-                    "余额为负（当前 " + user.balance() + "），不能参与 PVP，请先通过单人模式恢复余额");
+                    "筹码为负，暂不能参与对局，请先通过单人模式恢复筹码");
         }
     }
 
@@ -110,7 +110,7 @@ public class RoomService {
     private static void requireSystemDealerEligible(UserRecord user) {
         if (user.balance() > SYSTEM_DEALER_BALANCE_CAP) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION,
-                    "余额超过 " + SYSTEM_DEALER_BALANCE_CAP + "，不能与系统庄家对战，请加入人类庄家房间");
+                    "余额超过 " + SYSTEM_DEALER_BALANCE_CAP + "，不能与系统庄家对战，请加入真人庄家房间");
         }
     }
 

@@ -67,7 +67,7 @@ export default function LoginScreen() {
 
         {mode === 'guest' ? (
           <>
-            <p className="login-hint">输入昵称，以游客身份进入。昵称即牌桌上的名字。</p>
+            <p className="login-hint">输入昵称，以游客身份进入。其他人看到的就是这个名字。</p>
             <div className="online-row">
               <input
                 className="online-input"

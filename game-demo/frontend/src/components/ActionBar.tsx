@@ -49,14 +49,14 @@ export default function ActionBar() {
                       <>
                         {hand.points} 点 · 当前倍率 ×{hand.multiplier}
                         {hand.status === 'PLAYING' && (
-                          <b className="sel-next">抽牌后 ×{nextMultiplier(hand.cards.length)}</b>
+                          <b className="sel-next">再抽一张 ×{nextMultiplier(hand.cards.length)}</b>
                         )}
                       </>
                     )}
                   </span>
                 </>
               ) : (
-                <span className="sel-detail">所有手牌均已结束操作</span>
+                <span className="sel-detail">全部牌组已停牌</span>
               )}
               {activeCount > 0 && <span className="sel-active">操作中牌组：{activeCount}</span>}
             </div>
@@ -92,7 +92,7 @@ export default function ActionBar() {
           >
             <span className="dealer-turn-text">庄家回合进行中……</span>
             <button className="btn btn-ghost" disabled={busy} onClick={() => void dealerStepOnce()}>
-              推进庄家决策
+              让庄家走一步
             </button>
           </motion.div>
         )}

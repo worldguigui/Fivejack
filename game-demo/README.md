@@ -1,6 +1,6 @@
-# 五小龙 · Five Dragons
+# 五杰克 · FIVE JACK
 
-一款可本地完整游玩、也可**联机对战**的五小龙纸牌游戏：Java 21 + Spring Boot 3 后端
+一款可本地完整游玩、也可**联机对战**的五杰克纸牌游戏：Java 21 + Spring Boot 3 后端
 （纯游戏引擎 + WebSocket 联机房间）、React + TypeScript + PixiJS + Framer Motion + Howler
 前端（浅色旧纸张仪式感牌桌）。
 

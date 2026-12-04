@@ -30,13 +30,15 @@ export default function StartOverlay() {
       >
         <div className="panel-ornament" aria-hidden="true">✦</div>
         <h1 className="start-title">五杰克</h1>
-        <p className="start-sub">规则介绍</p>
-        <p className="start-desc">
-          A=1/11、大小王=0/10、JQK=10，玩家和庄家通过比点决定胜负。
-          在手牌点数不超过21点的情况下，点数大者胜，同点数牌少者胜，胜者获得 底注×倍率 的筹码。
-          特殊牌型-五小龙：五张牌且点数 ≤21 点，倍率×3；特殊牌型-Jack：初始两张 21 点，直接获得 ×4 收益；
-          每抽一张牌，该组倍率 ×2；
-        </p>
+        <p className="start-sub">玩法介绍</p>
+        <div className="start-desc">
+          <p>A=1或11、大小王=0或10、JQK=10，玩家和庄家通过比点决定胜负。</p>
+          <p>在手牌点数不超过21点的情况下，点数大者胜，同点数牌少者胜。</p>
+          <p>赢家拿走 底注 × 你的倍率 × 庄家倍率 的筹码。</p>
+          <p>特殊牌型-五小龙：五张牌且点数 ≤21 点，倍率×12；</p>
+          <p>特殊牌型-Jack：初始两张 21 点，直接获得 400 筹码；</p>
+          <p>每组手牌从第三张牌开始，每抽一张牌，该组倍率 ×2。</p>
+        </div>
 
         <div className="start-field">
           <label>手牌组数 <b>{handCount}</b> 组</label>

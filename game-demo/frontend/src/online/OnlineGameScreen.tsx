@@ -435,7 +435,7 @@ export default function OnlineGameScreen() {
               ownHands.filter((h) => h.result).map((h) => (
                 <div key={h.id} className="line">
                   <span>
-                    手牌 {h.id.split('-').pop()} · {h.visiblePoints} 点 · {OUTCOME_TEXT[h.result!.outcome] ?? h.result!.outcome}
+                    第 {ownHands.indexOf(h) + 1} 组 · {h.visiblePoints} 点 · {OUTCOME_TEXT[h.result!.outcome] ?? h.result!.outcome}
                   </span>
                   <span className={`outcome-tag ${outcomeKind(h.result!.outcome)}`}>
                     {h.result!.playerDelta > 0 ? '+' : ''}{h.result!.playerDelta}

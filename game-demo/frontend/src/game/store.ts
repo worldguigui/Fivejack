@@ -187,6 +187,13 @@ export const useGameStore = create<StoreState>((set, get) => {
     hand.points = handPoints(hand.cards, bustLimit())
   }
 
+  /** 把手牌 ID（如 hand-0）映射成玩家可见的「第 N 组」，仅用于提示文案，不改动业务标识。 */
+  function handLabel(handId: string): string {
+    const hands = get().display?.hands ?? []
+    const idx = hands.findIndex((h) => h.id === handId)
+    return idx >= 0 ? `第 ${idx + 1} 组` : handId
+  }
+
   /** 把单个事件应用到展示状态，并触发对应音效与特效请求。 */
   function applyEvent(ev: GameEvent) {
     switch (ev.type) {
@@ -276,7 +283,7 @@ export const useGameStore = create<StoreState>((set, get) => {
           h.status = 'STAND'
         })
         AudioManager.play('stamp')
-        get().pushTicker(ev.byTimeout ? `${ev.handId} 超时自动停牌` : `${ev.handId} 停牌，待比点`, 'neutral')
+        get().pushTicker(ev.byTimeout ? `${handLabel(ev.handId)} 超时自动停牌` : `${handLabel(ev.handId)} 停牌，待比点`, 'neutral')
         break
 
       case 'HandBusted': {
@@ -290,7 +297,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         AudioManager.play('bust')
         fxBus.emit({ effect: 'bust', anchorId: ev.handId, intensity: 0.7 })
         // 爆牌≠结算：停止抽牌、可停牌，胜负待庄家比点确认（§5.2）
-        get().pushTicker(`${ev.handId} 爆牌（${ev.points} 点）！`, 'bad')
+        get().pushTicker(`${handLabel(ev.handId)} 爆牌（${ev.points} 点）！`, 'bad')
         break
       }
 
@@ -300,7 +307,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('jack')
         fxBus.emit({ effect: 'jack', anchorId: ev.handId, intensity: 1 })
-        get().pushTicker(`JACK！${ev.handId} 初始两张 21 点，固定收益 ${ev.bonus}！`, 'epic')
+        get().pushTicker(`${handLabel(ev.handId)} 凑成了JACK！固定收益 ${ev.bonus}！`, 'epic')
         break
 
       case 'FiveDragonFormed':
@@ -309,7 +316,7 @@ export const useGameStore = create<StoreState>((set, get) => {
         })
         AudioManager.play('fiveDragon')
         fxBus.emit({ effect: 'dragon', anchorId: ev.handId, intensity: 1 })
-        get().pushTicker(`五小龙！${ev.handId} 五张 ${ev.points} 点，倍率 ×${ev.multiplier}`, 'epic')
+        get().pushTicker(`${ev.points} 点，${handLabel(ev.handId)} 凑成了五小龙！倍率 ×${ev.multiplier}`, 'epic')
         break
 
       case 'OperationTimedOut':
@@ -390,21 +397,21 @@ export const useGameStore = create<StoreState>((set, get) => {
             AudioManager.play('win')
             fxBus.emit({ effect: 'win', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
             get().pushTicker(
-              `${ev.handId} 胜利${ev.playerDelta > 0 ? `，收益 +${ev.playerDelta}` : ''}`,
+              `${handLabel(ev.handId)} 胜利${ev.playerDelta > 0 ? `，收益 +${ev.playerDelta}` : ''}`,
               'good')
             break
           case 'JACK_WIN':
-            get().pushTicker(`${ev.handId} Jack，收益 +${ev.playerDelta}`, 'epic')
+            get().pushTicker(`${handLabel(ev.handId)} Jack，收益 +${ev.playerDelta}`, 'epic')
             break
           case 'LOSE':
             AudioManager.play('lose')
             fxBus.emit({ effect: 'lose', anchorId: ev.handId, intensity: settleIntensity(ev.playerMultiplier) })
-            get().pushTicker(`${ev.handId} 落败，支付 ${-ev.playerDelta}`, 'bad')
+            get().pushTicker(`${handLabel(ev.handId)} 落败，支付 ${-ev.playerDelta}`, 'bad')
             break
           case 'PUSH':
             AudioManager.play('push')
             fxBus.emit({ effect: 'push', anchorId: ev.handId, intensity: 0.6 })
-            get().pushTicker(`${ev.handId} 平局`, 'neutral')
+            get().pushTicker(`${handLabel(ev.handId)} 平局`, 'neutral')
             break
         }
         break

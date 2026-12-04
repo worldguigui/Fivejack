@@ -56,7 +56,7 @@ export default function LoginScreen() {
   return (
     <div className="online-shell center">
       <div className="online-panel" style={{ width: 'min(440px, 92vw)' }}>
-        <h3>五小龙 · 联机棋牌室</h3>
+        <h3>五杰克联机棋牌室</h3>
         <div className="login-tabs">
           {(['guest', 'register', 'login'] as Mode[]).map((m) => (
             <button key={m} className={mode === m ? 'on' : ''} onClick={() => switchMode(m)}>

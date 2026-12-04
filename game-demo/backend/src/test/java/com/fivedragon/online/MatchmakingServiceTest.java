@@ -23,6 +23,10 @@ import com.fivedragon.db.UserDao;
 import com.fivedragon.db.UserRecord;
 import com.fivedragon.game.action.GameRuleException;
 import com.fivedragon.game.action.TableConfig;
+import com.fivedragon.game.hand.Hand;
+import com.fivedragon.game.hand.HandStatus;
+import com.fivedragon.game.state.Game;
+import com.fivedragon.game.state.GamePhase;
 
 /**
  * 快速匹配测试：凑 5 立即开局、3 秒阈值开局、庄家落单取消。
@@ -174,18 +178,78 @@ class MatchmakingServiceTest {
     }
 
     @Test
-    void userInRoomCannotJoinMatch() {
-        // 一人一座：仍在房间的账号不得进入匹配队列（避免双重身份），先退出再匹配。
+    void joinMatchResumesUnfinishedRoom() {
+        // 一人一座：仍在未结束房间的账号再次匹配 → 回到自己的房间，而不是报错/双重排队。
         RoomView room = roomService.createRoom(user(1), false, 2);
         assertEquals("WAITING", room.status());
-        assertThrows(GameRuleException.class,
-                () -> service.join(user(1), TableConfig.SeatRole.PLAYER, 2));
-        assertFalse(service.isQueued("u1"));
+        service.join(user(1), TableConfig.SeatRole.PLAYER, 2);
+        assertFalse(service.isQueued("u1"), "恢复房间不得再进匹配队列");
+        assertEquals(room.roomId(), roomService.roomOf("u1").roomId());
+        assertEquals(1, roomService.roomOf("u1").seats().size(), "恢复不得重复入座");
         // 退出房间后可以匹配
         roomService.leave(user(1));
         joinPlayer(1);
         assertTrue(service.isQueued("u1"));
         service.cancel("u1");
+    }
+
+    @Test
+    void settledRoomDoesNotBlockMatchmaking() {
+        // 1 庄 + 1 玩家开局，玩家停牌、庄家停牌 → 结算
+        service.join(user(1), TableConfig.SeatRole.DEALER, 0);
+        clock.addAndGet(3_100);
+        joinPlayer(2);
+        Room room = roomService.roomOf("u1");
+        assertNotNull(room);
+        assertEquals(Room.Status.PLAYING, room.status());
+
+        Game game = room.engine().game();
+        for (Hand hand : game.allHands()) {
+            if (hand.ownerId().equals("u2") && hand.status() == HandStatus.PLAYING) {
+                roomService.action(user(2), hand.id(), "STAND");
+            }
+        }
+        if (room.engine().game().phase() == GamePhase.DEALER_TURN) {
+            roomService.dealerChoice(user(1), "STAND");
+        }
+        assertEquals(Room.Status.SETTLED, room.status());
+
+        // 结算保留期内再次匹配：释放已结算房间的座位并入队，不得被"已在其他房间中"阻塞
+        userDao.updateBalance("u2", 400); // 上局结算可能改变余额；准入门禁与保留期是两回事
+        service.join(user(2), TableConfig.SeatRole.PLAYER, 2);
+        assertFalse(roomService.isInRoom("u2"), "已结算房间的座位应在再次匹配时释放");
+        assertTrue(service.isQueued("u2"), "释放座位后应正常进入匹配队列");
+        service.cancel("u2");
+        // 其他玩家的结算保留期不受影响
+        assertTrue(roomService.isInRoom("u1"));
+    }
+
+    @Test
+    void rejoinMatchResumesUnfinishedGame() {
+        // 局内退出 = 断线语义：座位保留到本局结算。再次发起匹配应回到这局未结束的对局，
+        // 而不是被"已在其他房间中"拒绝、卡到本局结算之后。
+        joinPlayer(1);
+        joinPlayer(2);
+        clock.addAndGet(3_100);
+        service.sweep();
+        Room room = roomService.roomOf("u1");
+        assertNotNull(room);
+        assertEquals(Room.Status.PLAYING, room.status());
+        String roomId = room.roomId();
+
+        roomService.leave(user(1)); // 局内退出：座位保留、标记离线
+        assertTrue(roomService.isInRoom("u1"));
+        assertFalse(room.seatOf("u1").isOnline());
+
+        service.join(user(1), TableConfig.SeatRole.PLAYER, 2); // 恢复原局：不抛错、不入队
+
+        assertFalse(service.isQueued("u1"), "恢复对局不得再进匹配队列");
+        Room resumed = roomService.roomOf("u1");
+        assertNotNull(resumed);
+        assertEquals(roomId, resumed.roomId(), "必须回到同一局，不能新建/换房");
+        assertEquals(Room.Status.PLAYING, resumed.status());
+        assertTrue(resumed.seatOf("u1").isOnline(), "恢复后座位应重新在线");
+        assertEquals(2, resumed.seats().size(), "恢复不得重复入座");
     }
 
     @Test

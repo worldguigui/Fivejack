@@ -83,6 +83,21 @@ let client: WsClient | null = null
 let ignoredRoomId: string | null = null
 
 /**
+ * 把持久化的全局音频设置（静音/音量）同步给 AudioManager。
+ *
+ * <p>与练习模式 `startGame` 的 `init → setMuted → setVolume` 一致：音频引擎每次
+ * 可能"冷启动"时都必须先灌入持久化设置，再允许环境音（hum）会话启动。
+ * 否则 `AudioManager.init()` 会用它自己的默认值（未静音）设置主音量，出现
+ * "界面显示静音、实际仍有声音"——刷新/重连中途接入（首份快照不回放历史事件）
+ * 时最明显：hum 一旦被权威快照触发就直接以未静音状态播放。</p>
+ */
+export function syncAudioSettings(): void {
+  AudioManager.init()
+  AudioManager.setMuted(localStorage.getItem('fd-muted') === '1')
+  AudioManager.setVolume(Number(localStorage.getItem('fd-volume') ?? '0.7'))
+}
+
+/**
  * 事件 → 音效/特效反馈（§14.3/§14.4）。
  * newEvents 已由服务端按观察者权限过滤（无权信息不下发），可直接驱动；
  * 爆牌/五小龙反馈只下发给拥有者本人，天然满足"爆牌反馈不伪装成结算、不向庄家泄露"。
@@ -90,9 +105,7 @@ let ignoredRoomId: string | null = null
  */
 function playEventFeedback(events: GameEvent[]): void {
   if (events.length === 0) return
-  AudioManager.init()
-  AudioManager.setMuted(localStorage.getItem('fd-muted') === '1')
-  AudioManager.setVolume(Number(localStorage.getItem('fd-volume') ?? '0.7'))
+  syncAudioSettings()
   const s = useOnlineStore.getState()
   const asDealer = !!s.uid && s.game?.humanDealerId === s.uid
   for (const ev of events) {
@@ -416,6 +429,10 @@ function ensureClient(token: string): WsClient {
       case 'game.view': {
         const view = env.data as GameView
         const cur = useOnlineStore.getState()
+        // 音频设置先于任何声音（尤其是下方压迫会话启动的 hum）同步：
+        // 首份快照/空事件快照不会走 playEventFeedback，但 hum 会话总会依据权威
+        // 快照更新——必须先应用持久化的静音/音量，避免"界面静音但仍在播放"。
+        syncAudioSettings()
         // 新局（gameId 变化）重置选中；选中状态始终指向当前对局内的手牌
         const newRound = cur.game !== null && view.gameId !== cur.game.gameId
         let balance = view.player?.balance ?? view.dealer?.accountBalance ?? cur.balance
@@ -581,6 +598,8 @@ export const useOnlineStore = create<OnlineState>((set, get) => ({
     go('/lobby')
   },
   joinMatch: (role, handCount) => {
+    // 局内退出后座位保留在服务端：再次匹配时服务端会先恢复未结束的对局并推送
+    // room.view/game.view。必须清掉本地"已退出房间"的忽略标记，否则恢复推送会被丢弃。
     ignoredRoomId = null
     client?.send({ type: 'match.join', data: { role, handCount } })
     set({ queued: { role }, notice: null })

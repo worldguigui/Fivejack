@@ -123,10 +123,17 @@ public class RoomService {
     // 房间生命周期（由 WS 消息触发，均以房间锁保护）
     // ------------------------------------------------------------------
 
-    /** 创建房间：创建者自动入座为玩家并成为房主。准入以 DB 最新余额为准。 */
+    /**
+     * 创建房间：创建者自动入座为玩家并成为房主。准入以 DB 最新余额为准。
+     * 若创建者仍有未结束的房间/对局，先回到原房间（已结算房间则释放座位后正常建房）。
+     */
     public RoomView createRoom(UserRecord user, boolean allowHumanDealer, int handCount) {
+        if (resumeUnfinishedRoom(user.uid())) {
+            return roomViewOf(user.uid());
+        }
         UserRecord fresh = freshUser(user);
         requirePvpEligible(fresh);
+        // 防御并发入口：正常路径上 resumeUnfinishedRoom 已保证成员索引为空
         if (membership.containsKey(user.uid())) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "已在其他房间中，请先退出");
         }
@@ -146,11 +153,18 @@ public class RoomService {
     /** 房号生成互斥锁（避免并发撞号）。 */
     private final Object roomCreateLock = new Object();
 
-    /** 凭房号加入房间（对局进行中不可加入；庄家位需开启且空缺）。准入以 DB 最新余额为准。 */
+    /**
+     * 凭房号加入房间（对局进行中不可加入；庄家位需开启且空缺）。准入以 DB 最新余额为准。
+     * 若加入者仍有未结束的房间/对局，先回到原房间（已结算房间则释放座位后正常加入）。
+     */
     public RoomView joinRoom(UserRecord user, String roomId, TableConfig.SeatRole role,
                              int handCount) {
+        if (resumeUnfinishedRoom(user.uid())) {
+            return roomViewOf(user.uid());
+        }
         UserRecord fresh = freshUser(user);
         requirePvpEligible(fresh);
+        // 防御并发入口：正常路径上 resumeUnfinishedRoom 已保证成员索引为空
         if (membership.containsKey(user.uid())) {
             throw new GameRuleException(GameRuleException.INVALID_ACTION, "已在其他房间中，请先退出");
         }
@@ -369,6 +383,50 @@ public class RoomService {
             if (room.engine() != null) {
                 sendFullGameView(room, user.uid());
             }
+        }
+    }
+
+    /**
+     * 所有房间入口（创建 / 加入 / 快速匹配）的"一人一座"统一准备。
+     *
+     * <ul>
+     *   <li>仍在房间且房间<b>未结束</b>（WAITING / PLAYING）→ 恢复在线并补发快照，
+     *       返回 true：调用方应停止新的入口动作，前端按推送回到自己的房间/对局；</li>
+     *   <li>房间<b>已结算</b>（SETTLED）→ 主动放弃结算保留期内的座位并返回 false：
+     *       保留期只是回看结算的便利窗口，任何情况下都不得阻塞用户开始下一局；</li>
+     *   <li>不在房间（或成员索引残留）→ 清理残留并返回 false。</li>
+     * </ul>
+     *
+     * <p>局内主动退出只是把座位置为离线（座位保留到本局结算），账号仍在成员索引上；
+     * 再次发起入口动作时按上述规则恢复，而不是被"已在其他房间中"挡住。</p>
+     *
+     * @return true 表示已恢复到未结束的房间并推送快照（调用方不应再执行新入口动作）
+     */
+    public boolean resumeUnfinishedRoom(String uid) {
+        Room room = locateRoom(uid);
+        if (room == null) {
+            membership.remove(uid); // 成员索引残留（房间已随生命周期清扫销毁）
+            return false;
+        }
+        synchronized (room) {
+            Seat seat = room.seatOf(uid);
+            if (seat == null) {
+                membership.remove(uid, room.roomId()); // 索引与座位不一致的残留
+                return false;
+            }
+            if (room.status() == Room.Status.SETTLED) {
+                // 已结束的对局：保留期不得影响下一局——主动发起新动作即释放座位（其余玩家
+                // 的回看保留不受影响；座位清空时 removeSeat 会顺带销毁空房）。
+                removeSeat(room, seat);
+                broadcastRoom(room);
+                return false;
+            }
+            seat.setOnline(true);
+            broadcastRoom(room);
+            if (room.engine() != null && room.engine().game() != null) {
+                sendFullGameView(room, uid);
+            }
+            return true;
         }
     }
 

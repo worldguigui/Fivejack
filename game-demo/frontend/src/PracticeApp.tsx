@@ -76,6 +76,18 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
 
   useGameLoop()
 
+  // 进入练习先校正本地残留：服务端已没有进行中的会话（上一局已退出结算/后端重启）时，
+  // 清掉内存里的旧现场，避免"能进页面却无法操作"；仍有会话则由轮询恢复现场继续对局。
+  useEffect(() => {
+    const view = useGameStore.getState().view
+    if (!view) return
+    void api.state(view.eventCursor).then((v) => {
+      if (!v) useGameStore.getState().reset()
+    }).catch(() => {
+      /* 后端未就绪：保留现场，轮询会继续重试 */
+    })
+  }, [])
+
   // 全局环境层：跟随当前选中的手牌（§视觉状态系统）——
   // 切换选中即切换环境；选中已结算手牌展示其最终结果反馈；与其它手牌无关。
   const ambient = useGameStore((s) => {
@@ -129,6 +141,9 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
     } catch {
       /* 匿名/未登录等场景：无结算，直接返回 */
     }
+    // 退出即销毁本地现场：服务端会话已随退出结算销毁，重新进入必须是干净的新局
+    //（否则会显示上一局残留的面板，但服务端已无会话，任何操作都会失败）。
+    useGameStore.getState().reset()
     onExit()
   }
 

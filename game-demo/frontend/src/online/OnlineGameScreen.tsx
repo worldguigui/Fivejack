@@ -14,7 +14,7 @@ import { JackSword } from '../components/jack/JackSword'
 import SettleStamp from '../components/SettleStamp'
 import { TableBackdrop } from '../components/backdrop/TableBackdrop'
 import type { CardView, HandView, PlayerView } from '../game/types'
-import { useOnlineStore } from './store'
+import { syncAudioSettings, useOnlineStore } from './store'
 
 const STATUS_TEXT: Record<string, string> = {
   PLAYING: '操作中',
@@ -176,6 +176,12 @@ export default function OnlineGameScreen() {
   const rematch = useOnlineStore((s) => s.rematch)
   const leaveRoom = useOnlineStore((s) => s.leaveRoom)
   const [muted, setMuted] = useState(() => localStorage.getItem('fd-muted') === '1')
+
+  // 进入对局页即把持久化的静音/音量灌入音频引擎（与练习模式 startGame 一致），
+  // 保证按钮显示与真实播放状态始终一致——hum 可能在此前已由快照触发。
+  useEffect(() => {
+    syncAudioSettings()
+  }, [])
 
   const toggleMute = () => {
     const next = !muted

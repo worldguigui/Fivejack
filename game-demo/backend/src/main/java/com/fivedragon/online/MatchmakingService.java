@@ -106,6 +106,13 @@ public class MatchmakingService {
      */
     public void join(UserRecord user, TableConfig.SeatRole role, int handCount) {
         synchronized (lock) {
+            // 一人一座的优先分支：局内退出后座位仍保留在服务端（断线语义），再次匹配时
+            // 先回到这局未结束的对局（服务端推送 room.view/game.view，前端自动跳转），
+            // 而不是用"已在其他房间中"把玩家挡到本局结算之后。已结算房间的保留期座位
+            // 会在该调用里释放并返回 false——结算保留期绝不能阻塞下一局匹配。
+            if (roomService.resumeUnfinishedRoom(user.uid())) {
+                return;
+            }
             UserRecord fresh = userDao.findByUid(user.uid()).orElse(user);
             // §16.3：余额 < 0 禁止快速匹配（含庄家身份）；= 0 放行。
             if (fresh.balance() < 0) {

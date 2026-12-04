@@ -88,6 +88,8 @@ let pollInFlight = false
 let freshLoadNotified = false
 /** 刷新后尚未重开：下一次“再来一局”由服务端从初始筹码开始。 */
 let freshRestartPending = false
+/** 本地现场代数：reset() 自增，用于丢弃 reset 之前发出的异步响应（防止清空后又被旧快照唤醒）。 */
+let sessionEpoch = 0
 
 interface StoreState {
   view: GameView | null
@@ -111,6 +113,8 @@ interface StoreState {
   pushError(e: unknown): void
   toggleMute(): void
   setVolume(v: number): void
+  /** 清空本地对局现场（退出练习、或服务端会话已不存在时调用）。 */
+  reset(): void
 }
 
 export const useGameStore = create<StoreState>((set, get) => {
@@ -507,9 +511,11 @@ export const useGameStore = create<StoreState>((set, get) => {
     async poll() {
       if (pollInFlight) return
       pollInFlight = true
+      const epoch = sessionEpoch
       try {
         const view = await api.state(cursor)
-        if (view) {
+        // reset（退出练习）之后才返回的在途响应必须丢弃，否则会把已清空的旧现场写回来
+        if (view && epoch === sessionEpoch) {
           get().applyPolled(view)
         }
       } catch {
@@ -544,8 +550,10 @@ export const useGameStore = create<StoreState>((set, get) => {
       const hand = display.hands.find((h) => h.id === selectedId)
       // 已爆牌的手牌不能再抽（§5.2-4），只能停牌
       if (!hand || hand.status !== 'PLAYING' || hand.busted || view?.phase !== 'OPERATION') return
+      const epoch = sessionEpoch
       try {
         const view2 = await api.action(selectedId, 'HIT')
+        if (epoch !== sessionEpoch) return // 已退出练习：丢弃旧响应
         set({ view: view2 })
         enqueue(view2.newEvents)
         cursor = Math.max(cursor, view2.eventCursor)
@@ -560,8 +568,10 @@ export const useGameStore = create<StoreState>((set, get) => {
       if (!display || !selectedId || busy) return
       const hand = display.hands.find((h) => h.id === selectedId)
       if (!hand || hand.status !== 'PLAYING' || view?.phase !== 'OPERATION') return
+      const epoch = sessionEpoch
       try {
         const view2 = await api.action(selectedId, 'STAND')
+        if (epoch !== sessionEpoch) return // 已退出练习：丢弃旧响应
         set({ view: view2 })
         enqueue(view2.newEvents)
         cursor = Math.max(cursor, view2.eventCursor)
@@ -574,8 +584,10 @@ export const useGameStore = create<StoreState>((set, get) => {
     async dealerStepOnce() {
       const { view } = get()
       if (!view || view.phase !== 'DEALER_TURN') return
+      const epoch = sessionEpoch
       try {
         const view2 = await api.dealerAction()
+        if (epoch !== sessionEpoch) return // 已退出练习：丢弃旧响应
         set({ view: view2 })
         enqueue(view2.newEvents)
         cursor = Math.max(cursor, view2.eventCursor)
@@ -613,6 +625,13 @@ export const useGameStore = create<StoreState>((set, get) => {
       set({ volume: v })
       localStorage.setItem('fd-volume', String(v))
       AudioManager.setVolume(v)
+    },
+
+    reset() {
+      sessionEpoch++ // 使在途的轮询/操作响应失效
+      replay.clear()
+      cursor = 0
+      set({ view: null, display: null, busy: false, ticker: [], selectedId: null })
     },
   }
 })

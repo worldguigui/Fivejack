@@ -20,28 +20,28 @@
 
 | SoundId | 约定路径 | 循环 | 预加载 | 基准音量 | 节流 | 优先级 | 最大并发 | 当前状态 |
 |---|---|:-:|:-:|:-:|:-:|:-:|:-:|---|
-| deal | `cards/deal.wav` | 否 | 是 | 0.9 | 70ms | 2 | 4 | 待配置（合成音兜底） |
-| draw | `cards/draw.wav` | 否 | 是 | 1.0 | 70ms | 2 | 4 | 待配置（合成音兜底） |
-| flip | `cards/flip.wav` | 否 | 是 | 1.0 | 70ms | 2 | 3 | 待配置（合成音兜底） |
-| dealerReveal | `cards/dealer-reveal.wav` | 否 | 是 | 1.0 | 70ms | 6 | 1 | 待配置（合成音兜底） |
-| dealerHit | `cards/dealer-hit.wav` | 否 | 是 | 0.9 | 100ms | 3 | 3 | 待配置（合成音兜底） |
-| multiplier1 | `multiplier/multiplier-1.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 待配置（合成音兜底） |
-| multiplier2 | `multiplier/multiplier-2.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 待配置（合成音兜底） |
-| multiplier3 | `multiplier/multiplier-3.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 待配置（合成音兜底） |
-| multiplier4 | `multiplier/multiplier-4.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 待配置（合成音兜底） |
-| multiplier5 | `multiplier/multiplier-5.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 待配置（合成音兜底） |
-| jack | `special/jack.wav` | 否 | 是 | 1.0 | 70ms | 9 | 1 | 待配置（合成音兜底） |
-| fiveDragon | `special/five-dragon.wav` | 否 | 是 | 1.0 | 70ms | 9 | 1 | 待配置（合成音兜底） |
-| bust | `result/bust.wav` | 否 | 是 | 1.0 | 70ms | 6 | 2 | 待配置（合成音兜底） |
-| dealerBust | `result/dealer-bust.wav` | 否 | 是 | 1.0 | 70ms | 7 | 1 | 待配置（合成音兜底） |
-| win | `result/win.wav` | 否 | 是 | 1.0 | 70ms | 8 | 2 | 待配置（合成音兜底） |
-| lose | `result/lose.wav` | 否 | 是 | 1.0 | 70ms | 8 | 2 | 待配置（合成音兜底） |
-| push | `result/push.wav` | 否 | 是 | 1.0 | 70ms | 7 | 2 | 待配置（合成音兜底） |
+| deal | `cards/deal.wav` | 否 | 是 | 0.9 | 70ms | 2 | 4 | 已配置 |
+| draw | `cards/draw.wav` | 否 | 是 | 1.0 | 70ms | 2 | 4 | 已配置 |
+| flip | `cards/flip.wav` | 否 | 是 | 1.0 | 70ms | 2 | 3 | 已配置 |
+| dealerReveal | `cards/dealer-reveal.wav` | 否 | 是 | 1.0 | 70ms | 6 | 1 | 已配置 |
+| dealerHit | `cards/dealer-hit.wav` | 否 | 是 | 0.9 | 100ms | 3 | 3 | 已配置 |
+| multiplier1 | `multiplier/multiplier-1.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 已配置 |
+| multiplier2 | `multiplier/multiplier-2.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 已配置 |
+| multiplier3 | `multiplier/multiplier-3.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 已配置 |
+| multiplier4 | `multiplier/multiplier-4.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 已配置 |
+| multiplier5 | `multiplier/multiplier-5.wav` | 否 | 是 | 1.0 | 120ms | 4 | 2 | 已配置 |
+| jack | `special/jack.wav` | 否 | 是 | 1.0 | 70ms | 9 | 1 | 已配置 |
+| fiveDragon | `special/five-dragon.wav` | 否 | 是 | 1.0 | 70ms | 9 | 1 | 已配置 |
+| bust | `result/bust.wav` | 否 | 是 | 1.0 | 70ms | 6 | 2 | 已配置 |
+| dealerBust | `result/dealer-bust.wav` | 否 | 是 | 1.0 | 70ms | 7 | 1 | 已配置 |
+| win | `result/win.wav` | 否 | 是 | 1.0 | 70ms | 8 | 2 | 已配置 |
+| lose | `result/lose.wav` | 否 | 是 | 1.0 | 70ms | 8 | 2 | 已配置 |
+| push | `result/push.wav` | 否 | 是 | 1.0 | 70ms | 7 | 2 | 已配置 |
 | hum | `atmosphere/hum.mp3` | **是** | 按需 | 动态* | — | — | 1 | **已就位**（10s 段落，192kbps） |
-| stamp | `ui/stamp.wav` | 否 | 是 | 1.0 | 70ms | 3 | 2 | 待配置（合成音兜底） |
-| phase | `ui/phase.wav` | 否 | 是 | 0.8 | 70ms | 3 | 2 | 待配置（合成音兜底） |
+| stamp | `ui/stamp.wav` | 否 | 是 | 1.0 | 70ms | 3 | 2 | 已配置 |
+| phase | `ui/phase.wav` | 否 | 是 | 0.8 | 70ms | 3 | 2 | 已配置 |
 | timeout | `ui/timeout.wav` | 否 | 是 | 1.0 | 400ms | 5 | 1 | 待配置（合成音兜底） |
-| click | `ui/click.wav` | 否 | 是 | 0.7 | 60ms | 1 | 2 | 待配置（合成音兜底） |
+| click | `ui/click.wav` | 否 | 是 | 0.7 | 60ms | 1 | 2 | 已配置 |
 
 \* hum 的实际音量/播放速率由压迫会话按全局最高层级动态控制（tier 3 → 0.50/1.00，
 tier 4 → 0.65/1.08，tier 5 → 0.80/1.16，见 `soundConfig.ts` 的 `HUM_CONFIG`）；

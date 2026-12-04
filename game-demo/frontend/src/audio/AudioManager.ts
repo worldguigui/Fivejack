@@ -271,10 +271,30 @@ class AudioManagerImpl {
     this.stopHum(false)
   }
 
+  /**
+   * 层级 → 目标音量/速率：精确层级优先；缺项时回退到最近的更高已配置层级
+   * （`triggerTier` 可调，层级表缺档时不能让 hum 启动路径抛错）。
+   */
+  private humTargetFor(tier: number): { volume: number; rate: number } | null {
+    const table = HUM_CONFIG.tierTargets
+    if (table[tier]) return table[tier]
+    const keys = Object.keys(table)
+      .map(Number)
+      .sort((a, b) => a - b)
+    const nearest = keys.find((k) => k >= tier) ?? keys[keys.length - 1]
+    return nearest === undefined ? null : table[nearest]
+  }
+
   private startHum() {
     const entry = this.entries.get('hum')
     const howl = entry?.howl
     if (!howl || entry.status === 'unavailable') return
+    // 目标音量/速率必须先解析成功再开播：配置缺档时宁可不启动，也不留下失控实例
+    const target = this.humTargetFor(this.pressureTier)
+    if (!target) {
+      console.warn(`[audio] HUM_CONFIG.tierTargets 未配置层级 ${this.pressureTier} 的目标音量，跳过 hum`)
+      return
+    }
     // 上一次淡出尚未收尾时立即硬停旧实例，保证循环音恒为单实例
     if (this.pendingHumStop) {
       window.clearTimeout(this.pendingHumStop.timer)
@@ -283,7 +303,6 @@ class AudioManagerImpl {
     }
     // 按需加载：preload=false 的循环 Howl 必须显式触发加载（play() 只会入队等待）
     if (howl.state() === 'unloaded') howl.load()
-    const target = HUM_CONFIG.tierTargets[this.pressureTier] ?? HUM_CONFIG.tierTargets[HUM_CONFIG.triggerTier]
     const playId = howl.play()
     this.humHowl = howl
     this.humPlayId = playId
@@ -298,7 +317,7 @@ class AudioManagerImpl {
   }
 
   private retargetHum(effectiveTier: number) {
-    const target = HUM_CONFIG.tierTargets[effectiveTier]
+    const target = this.humTargetFor(effectiveTier)
     if (!target) return
     if (target.volume === this.humTargetVolume && target.rate === this.humTargetRate) return
     this.humTargetVolume = target.volume

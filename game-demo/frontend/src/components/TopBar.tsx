@@ -17,10 +17,9 @@ export default function TopBar() {
   return (
     <header className="topbar">
       <div className="brand">
-        <span className="brand-medallion">五</span>
         <div className="brand-text">
-          <span className="brand-title">五小龙</span>
-          <span className="brand-sub">FIVE DRAGONS</span>
+          <span className="brand-title">五黑</span>
+          <span className="brand-sub">FIVE JACK</span>
         </div>
       </div>
       <div className="topbar-center">

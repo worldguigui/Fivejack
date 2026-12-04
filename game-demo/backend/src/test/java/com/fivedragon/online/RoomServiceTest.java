@@ -223,14 +223,47 @@ class RoomServiceTest {
         assertEquals(2, two.seats().size());
         assertEquals(3, two.seats().get(1).handCount());
 
-        assertThrows(GameRuleException.class, () ->
-                service.joinRoom(user("u2"), created.roomId(), TableConfig.SeatRole.PLAYER, 2));
-        assertThrows(GameRuleException.class, () -> service.createRoom(user("u2"), false, 2));
+        // 已在未结束房间再次加入/建房：恢复原房间（不重复入座、不新建），不再报错
+        RoomView rejoined = service.joinRoom(user("u2"), created.roomId(),
+                TableConfig.SeatRole.PLAYER, 2);
+        assertEquals(created.roomId(), rejoined.roomId());
+        RoomView ownRoom = service.createRoom(user("u2"), false, 2);
+        assertEquals(created.roomId(), ownRoom.roomId());
+        assertEquals(2, viewOf("u1").seats().size());
 
         service.leave(user("u1"));
         assertEquals("u2", viewOf("u2").hostUid());
         service.leave(user("u2"));
         assertNull(service.roomOf("u2"));
+    }
+
+    @Test
+    void settledRoomNeverBlocksNextEntry() throws InterruptedException {
+        // 人类庄桌（玩家 u4、庄家 u3、另一玩家 u1）打完一局 → SETTLED 进入结算保留期
+        RoomView created = service.createRoom(user("u4"), true, 2);
+        service.joinRoom(user("u3"), created.roomId(), TableConfig.SeatRole.DEALER, 0);
+        service.joinRoom(user("u1"), created.roomId(), TableConfig.SeatRole.PLAYER, 2);
+        service.startRound(user("u4"));
+        standAllHands("u4");
+        standAllHands("u1");
+        finishHumanDealer("u3");
+        Room settled = service.roomOf("u4");
+        assertNotNull(settled);
+        assertEquals(Room.Status.SETTLED, settled.status());
+
+        // 结算保留期内：玩家主动建房 → 释放其在已结算房间的座位，直接开新房间
+        userDao.updateBalance("u1", 400); // 上局结算可能改变余额；准入门禁与保留期是两回事
+        RoomView fresh = service.createRoom(user("u1"), true, 2);
+        assertEquals("WAITING", fresh.status());
+        assertNotEquals(created.roomId(), fresh.roomId(), "必须新建房间而不是回到已结算房间");
+        assertNull(settled.seatOf("u1"), "发起新入口动作时应释放已结算房间的座位");
+        assertEquals(fresh.roomId(), service.roomOf("u1").roomId());
+
+        // 人类庄（u3）同样不被保留期阻塞：加入新房间时释放原结算房间座位
+        userDao.updateBalance("u3", 300);
+        service.joinRoom(user("u3"), fresh.roomId(), TableConfig.SeatRole.DEALER, 0);
+        assertNull(settled.seatOf("u3"));
+        assertEquals(fresh.roomId(), service.roomOf("u3").roomId());
     }
 
     @Test

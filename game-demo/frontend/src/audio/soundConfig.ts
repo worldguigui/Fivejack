@@ -68,88 +68,88 @@ export const MAX_PRIORITY = 10
 export const SOUND_CONFIG: Record<SoundId, SoundConfig> = {
   // ---- cards/：发牌、抽牌、翻牌、庄家牌动作 ----
   deal: {
-    src: ['assets/audio/cards/deal.wav'], formats: ['wav'],
+    src: ['assets/audio/cards/deal.ogg'], formats: ['ogg'],
     volume: 0.9, loop: false, rate: 1, throttleMs: 70, priority: 2, maxInstances: 4, preload: true,
     fallback: 'synth',
   },
   draw: {
-    src: ['assets/audio/cards/draw.wav'], formats: ['wav'],
+    src: ['assets/audio/cards/draw.ogg'], formats: ['ogg'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 2, maxInstances: 4, preload: true,
     fallback: 'synth',
   },
   flip: {
-    src: ['assets/audio/cards/flip.wav'], formats: ['wav'],
+    src: ['assets/audio/cards/flip.ogg'], formats: ['ogg'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 2, maxInstances: 3, preload: true,
     fallback: 'synth',
   },
   dealerReveal: {
-    src: ['assets/audio/cards/dealer-reveal.wav'], formats: ['wav'],
+    src: ['assets/audio/cards/dealer-reveal.ogg'], formats: ['ogg'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 6, maxInstances: 1, preload: true,
     fallback: 'synth',
   },
   dealerHit: {
-    src: ['assets/audio/cards/dealer-hit.wav'], formats: ['wav'],
+    src: ['assets/audio/cards/dealer-hit.ogg'], formats: ['ogg'],
     volume: 0.9, loop: false, rate: 1, throttleMs: 100, priority: 3, maxInstances: 3, preload: true,
     fallback: 'synth',
   },
 
   // ---- multiplier/：倍率增长（1~5 级音高递进） ----
   multiplier1: {
-    src: ['assets/audio/multiplier/multiplier-1.wav'], formats: ['wav'],
+    src: ['assets/audio/multiplier/multiplier-1.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 120, priority: 4, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
   multiplier2: {
-    src: ['assets/audio/multiplier/multiplier-2.wav'], formats: ['wav'],
+    src: ['assets/audio/multiplier/multiplier-2.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 120, priority: 4, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
   multiplier3: {
-    src: ['assets/audio/multiplier/multiplier-3.wav'], formats: ['wav'],
+    src: ['assets/audio/multiplier/multiplier-3.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 120, priority: 4, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
   multiplier4: {
-    src: ['assets/audio/multiplier/multiplier-4.wav'], formats: ['wav'],
+    src: ['assets/audio/multiplier/multiplier-4.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 120, priority: 4, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
   multiplier5: {
-    src: ['assets/audio/multiplier/multiplier-5.wav'], formats: ['wav'],
+    src: ['assets/audio/multiplier/multiplier-5.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 120, priority: 4, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
 
   // ---- special/：Jack、五小龙（结算级专属事件，优先级最高、不可被挤掉） ----
   fiveDragon: {
-    src: ['assets/audio/special/five-dragon.wav'], formats: ['wav'],
+    src: ['assets/audio/special/five-dragon.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 9, maxInstances: 1, preload: true,
     fallback: 'synth',
   },
   jack: {
-    src: ['assets/audio/special/jack.wav'], formats: ['wav'],
+    src: ['assets/audio/special/jack.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 9, maxInstances: 1, preload: true,
     fallback: 'synth',
   },
 
   // ---- result/：爆牌与胜负结算 ----
   bust: {
-    src: ['assets/audio/result/bust.wav'], formats: ['wav'],
+    src: ['assets/audio/result/bust.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 6, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
   dealerBust: {
-    src: ['assets/audio/result/dealer-bust.wav'], formats: ['wav'],
+    src: ['assets/audio/result/dealer-bust.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 7, maxInstances: 1, preload: true,
     fallback: 'synth',
   },
   win: {
-    src: ['assets/audio/result/win.wav'], formats: ['wav'],
+    src: ['assets/audio/result/win.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 8, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
   lose: {
-    src: ['assets/audio/result/lose.wav'], formats: ['wav'],
+    src: ['assets/audio/result/lose.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 8, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
@@ -162,18 +162,18 @@ export const SOUND_CONFIG: Record<SoundId, SoundConfig> = {
   // ---- atmosphere/：贯穿对局的环境低鸣（循环、按需加载、独立于普通并发） ----
   hum: {
     src: ['assets/audio/atmosphere/hum.mp3'], formats: ['mp3'],
-    volume: 1, loop: true, rate: 1, throttleMs: 0, priority: 0, maxInstances: 1, preload: false,
+    volume: 0.1, loop: true, rate: 1, throttleMs: 0, priority: 0, maxInstances: 1, preload: false,
     fallback: 'synth',
   },
 
   // ---- ui/：按钮、印章、阶段切换、超时 ----
   stamp: {
-    src: ['assets/audio/ui/stamp.wav'], formats: ['wav'],
+    src: ['assets/audio/ui/stamp.mp3'], formats: ['mp3'],
     volume: 1, loop: false, rate: 1, throttleMs: 70, priority: 3, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
   phase: {
-    src: ['assets/audio/ui/phase.wav'], formats: ['wav'],
+    src: ['assets/audio/ui/phase.ogg'], formats: ['ogg'],
     volume: 0.8, loop: false, rate: 1, throttleMs: 70, priority: 3, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
@@ -183,7 +183,7 @@ export const SOUND_CONFIG: Record<SoundId, SoundConfig> = {
     fallback: 'synth',
   },
   click: {
-    src: ['assets/audio/ui/click.wav'], formats: ['wav'],
+    src: ['assets/audio/ui/click.mp3'], formats: ['mp3'],
     volume: 0.7, loop: false, rate: 1, throttleMs: 60, priority: 1, maxInstances: 2, preload: true,
     fallback: 'synth',
   },
@@ -192,7 +192,7 @@ export const SOUND_CONFIG: Record<SoundId, SoundConfig> = {
 /** hum 压迫低鸣的触发与渐变参数（§音效系统·环境音）。 */
 export const HUM_CONFIG = {
   /** 触发层级：全局最高倍率层级首次达到该值时启动。 */
-  triggerTier: 3,
+  triggerTier: 2,
   /** 支持的最高层级（用于钳制外部输入）。 */
   maxTier: 5,
   /** 启动静音缓入时长（毫秒）。 */
@@ -203,10 +203,11 @@ export const HUM_CONFIG = {
   fadeOutMs: 900,
   /** 速率平滑逼近的步进间隔（毫秒）。 */
   rateRampStepMs: 50,
-  /** 全局最高层级 → 目标音量/播放速率（1~2 级不播放；启动后层级跌破 3 按 3 级下限处理）。 */
+  /** 全局最高层级 → 目标音量/播放速率（低于 triggerTier 不播放；启动后层级跌破 triggerTier 按下限处理）。 */
   tierTargets: {
-    3: { volume: 0.5, rate: 1.0 },
-    4: { volume: 0.65, rate: 1.08 },
-    5: { volume: 0.8, rate: 1.16 },
+    2: { volume: 0.05, rate: 1.0 },
+    3: { volume: 0.1, rate: 1.0 },
+    4: { volume: 0.15, rate: 1.08 },
+    5: { volume: 0.2, rate: 1.16 },
   } as Readonly<Record<number, { volume: number; rate: number }>>,
 }

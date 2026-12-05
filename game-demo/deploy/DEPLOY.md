@@ -110,7 +110,7 @@ sudo docker exec nginx-gateway nginx -t \
 
 ```html
 <div>
-    <a href="/fj/"> 五小龙棋牌室 </a>
+    <a href="/fj/"> 五杰克棋牌室 </a>
 </div>
 ```
 

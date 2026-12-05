@@ -1545,3 +1545,102 @@ button {
 ::-webkit-scrollbar { width: 9px; }
 ::-webkit-scrollbar-thumb { background: var(--gold-dim); border-radius: 5px; }
 ::-webkit-scrollbar-track { background: rgba(0, 0, 0, 0.35); }
+
+/* ============================================================
+   手机竖屏适配（断点 640px）
+   仅做尺寸收紧与紧凑化，不重构布局；具体规则按需在此处追加。
+   ============================================================ */
+@media (max-width: 640px) {
+  /* 庄家牌缩小 */
+  .dealer-cards {
+    --card-w: 52px;
+    min-height: calc(52px * 1.4);
+    gap: 6px;
+  }
+
+  /* 庄家区去掉硬最小宽度，随屏宽自适应 */
+  .dealer-area {
+    min-width: 0;
+    padding: 8px 16px 6px;
+  }
+
+  /* 操作按钮紧凑 */
+  .btn {
+    padding: 8px 18px;
+    font-size: 15px;
+    letter-spacing: 4px;
+  }
+
+  /* 操作区整体收紧，给手牌区让出纵向空间 */
+  .action-bar {
+    min-height: 0;
+  }
+  .action-operate {
+    padding: 8px 10px;
+    gap: 4px 10px;
+  }
+  .action-buttons {
+    gap: 8px;
+  }
+
+  /* 手牌面板紧凑 */
+  .hand-panel {
+    padding: 6px 8px 7px;
+    gap: 3px;
+  }
+
+  /* 底部操作区：隐藏事件提示条，只保留操作区，整体高度大幅缩小 */
+  .table-bottom {
+    grid-template-columns: 1fr;
+    gap: 0;
+    padding: 6px 10px 8px;
+  }
+  .event-ticker {
+    display: none;
+  }
+
+  /* 顶栏：缩小，并让阶段徽章改回正常流（不再绝对居中遮挡筹码） */
+  .topbar {
+    padding: 6px 10px;
+    gap: 8px;
+  }
+  .topbar-center {
+    position: static;
+    transform: none;
+  }
+  .phase-badge {
+    padding: 2px 8px;
+    font-size: 10px;
+    letter-spacing: 1px;
+    white-space: nowrap;
+  }
+  .brand-title {
+    font-size: 15px;
+    letter-spacing: 4px;
+  }
+  .brand-sub {
+    font-size: 8px;
+    letter-spacing: 2px;
+  }
+  .topbar-right {
+    gap: 6px;
+  }
+  .balance-chip {
+    padding: 3px 8px;
+    gap: 4px;
+  }
+  .chip-icon {
+    font-size: 13px;
+  }
+  .chip-num {
+    font-size: 13px;
+  }
+  .icon-btn {
+    width: 26px;
+    height: 26px;
+    font-size: 13px;
+  }
+  .volume-slider {
+    width: 48px;
+  }
+}

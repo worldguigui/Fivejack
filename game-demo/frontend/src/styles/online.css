@@ -8,6 +8,7 @@ body.body-scroll {
 
 .online-shell {
   min-height: 100vh;
+  min-height: 100dvh;
   background:
     radial-gradient(1200px 700px at 50% -10%, rgba(150, 110, 40, 0.16) 0%, transparent 60%),
     linear-gradient(180deg, #ddd3b8 0%, #cfc2a0 100%);
@@ -263,6 +264,7 @@ body.body-scroll {
 .opps { display: flex; gap: 8px; flex-wrap: wrap; }
 .opp-card {
   flex: 1 1 200px;
+  min-width: 0;
   border: 1px solid rgba(110, 86, 46, 0.35);
   border-radius: 10px;
   background: rgba(255, 252, 242, 0.5);
@@ -271,10 +273,10 @@ body.body-scroll {
 }
 .opp-card .opp-name { font-weight: 700; color: #4a3a26; margin-bottom: 4px; }
 .opp-hands { display: flex; gap: 8px; flex-wrap: wrap; }
-.opp-hand { display: flex; flex-direction: column; gap: 2px; position: relative; }
+.opp-hand { display: flex; flex-direction: column; gap: 2px; position: relative; min-width: 0; }
 /* 常驻手牌特效（.hand-omen / .jack-sword）垫底、印章自定位，其余内容抬升 */
 .opp-hand > *:not(.hand-omen):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
-.opp-hand .mini-cards { display: flex; --mc-w: 30px; }
+.opp-hand .mini-cards { display: flex; flex-wrap: wrap; --mc-w: 30px; }
 .opp-hand .pts { color: #7d6c4f; }
 /* 庄家视角结算印章：以牌面行（.opp-cards）为定位基准居中盖印——
    align-self 抵消列 flex 的默认拉伸（面板 200px 宽，牌面实际较窄，
@@ -299,6 +301,7 @@ body.body-scroll {
 .own-hands { display: flex; gap: 14px; flex-wrap: wrap; }
 .own-hand {
   position: relative;
+  min-width: 0;
   border: 1px solid rgba(110, 86, 46, 0.4);
   border-radius: 10px;
   padding: 10px;
@@ -310,7 +313,7 @@ body.body-scroll {
 .own-hand.active { border-color: #8a6a1c; box-shadow: 0 0 10px rgba(201, 164, 92, 0.35); }
 /* 局部危险装饰/结算纱层/Jack 圣剑/结算印章垫底或自定位，内容在其上（与单机 hand-panel 的分层规则一致） */
 .own-hand > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
-.own-hand .cards { display: flex; gap: 4px; --mc-w: 56px; }
+.own-hand .cards { display: flex; flex-wrap: wrap; gap: 4px; --mc-w: 56px; }
 .own-hand .hand-meta { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #7d6c4f; }
 .own-hand .hand-actions { display: flex; gap: 8px; }
 /* 结算印章（联机 own-hand）：面板中央盖印——own-hand 面板较矮，
@@ -426,3 +429,73 @@ body.body-scroll {
 /* 爆牌但未比点：明确的暗色压抑牌面（不显示结算金额、不播失败动画） */
 .own-hand.is-bust .card-svg { filter: grayscale(0.5) brightness(0.6) drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
 .own-hand.is-bust { border-color: rgba(90, 20, 24, 0.7); }
+
+/* ============================================================
+   手机竖屏适配（断点 640px）——参考单机模式，仅做尺寸收紧
+   ============================================================ */
+@media (max-width: 640px) {
+  /* 整体间距收紧 */
+  .online-shell {
+    padding: 12px 10px 24px;
+  }
+  .online-panel {
+    padding: 12px 12px;
+  }
+
+  /* 庄家区收紧 + 牌缩小 */
+  .dealer-zone {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .dealer-cards {
+    --mc-w: 40px;
+  }
+
+  /* 自己手牌区：牌缩小、面板紧凑 */
+  .own-zone {
+    padding: 10px 12px;
+  }
+  .own-hand {
+    padding: 8px;
+    gap: 6px;
+  }
+  .own-hand .cards {
+    --mc-w: 44px;
+  }
+
+  /* 对手手牌：牌缩小 */
+  .opp-hand .mini-cards {
+    --mc-w: 26px;
+  }
+
+  /* 按钮紧凑 */
+  .btn-gold {
+    padding: 7px 14px;
+    font-size: 13px;
+  }
+  .btn-ghost {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+
+  /* 顶栏（game-header）：缩小字号、允许换行、收紧间距，避免窄屏溢出 */
+  .game-header {
+    flex-wrap: wrap;
+    gap: 6px;
+    font-size: 12px;
+  }
+  .game-header .chip {
+    padding: 2px 8px;
+    font-size: 11px;
+    margin-right: 6px;
+  }
+  .phase-tag {
+    font-size: 10px;
+    padding: 2px 8px;
+    margin-right: 6px;
+  }
+  .btn-danger {
+    padding: 6px 10px;
+    font-size: 12px;
+  }
+}

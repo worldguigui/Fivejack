@@ -74,7 +74,6 @@ export default function StartOverlay() {
 
         <button className="btn-start" disabled={starting} onClick={begin}>
           {starting ? '发牌中……' : '开始游戏'}
-          <span className="btn-sub">START</span>
         </button>
       </motion.div>
     </motion.div>

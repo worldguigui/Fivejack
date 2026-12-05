@@ -67,7 +67,7 @@ export default function ActionBar() {
                 onClick={() => void hit()}
                 title="抽牌：倍率按张数提升（快捷键 H）"
               >
-                抽 牌<span className="btn-sub">HIT</span>
+                抽 牌
               </button>
               <button
                 className="btn btn-stand"
@@ -75,7 +75,7 @@ export default function ActionBar() {
                 onClick={() => void stand()}
                 title="停牌：结束该组操作，进入待比点（快捷键 S）"
               >
-                停 牌<span className="btn-sub">STAND</span>
+                停 牌
               </button>
             </div>
             <div className="action-hint">点击牌组可切换操作目标</div>
@@ -110,7 +110,7 @@ export default function ActionBar() {
               {totalNet.toLocaleString()}
             </span>
             <button className="btn btn-again" onClick={() => void restartGame()}>
-              再来一局<span className="btn-sub">RESTART</span>
+              再来一局
             </button>
           </motion.div>
         )}

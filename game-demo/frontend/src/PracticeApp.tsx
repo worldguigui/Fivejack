@@ -29,8 +29,9 @@ function useCardWidth(handCount: number): number {
       const vw = window.innerWidth
       const vh = window.innerHeight
       const availW = vw - 56
-      // 顶栏 + 庄家区 + 底部操作区的固定占用
-      const availH = Math.max(200, vh - 428)
+      // 顶栏 + 庄家区 + 底部操作区的固定占用；手机竖屏下各区已收紧，占用更小
+      const chromeH = vw <= 640 ? 340 : 428
+      const availH = Math.max(200, vh - chromeH)
       const perRow = Math.max(1, Math.floor(availW / 170))
       const rows = Math.max(1, Math.ceil(handCount / perRow))
       let cardW = handCount <= 3 ? 104 : handCount <= 5 ? 96 : handCount <= 7 ? 84 : handCount <= 10 ? 72 : 60

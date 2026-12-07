@@ -1,0 +1,68 @@
+{
+  "dirA": "D:\\codes\\Fivejack\\game-demo\\scripts\\perf\\shots\\visual-a",
+  "dirB": "D:\\codes\\Fivejack\\game-demo\\scripts\\perf\\shots\\p0-visual",
+  "threshold": 24,
+  "results": {
+    "V1-start-overlay.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V10-online-dealer-view.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V2-dealt-4h.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V3-pressure-mix-sel1.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V4-pressure-mix-sel3.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V5-five-dragon.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V6-jack-sword.png": {
+      "diffPixels": 5,
+      "maxChannelSumDiff": 44,
+      "meanDiff": 35.6,
+      "hotBlocks": "5_4:5"
+    },
+    "V7-settled-mix.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V8-dealer-bust.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    },
+    "V9-online-player-view.png": {
+      "diffPixels": 0,
+      "maxChannelSumDiff": 0,
+      "meanDiff": 0,
+      "hotBlocks": ""
+    }
+  },
+  "totalDiff": 5
+}

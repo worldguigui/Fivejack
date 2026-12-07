@@ -112,6 +112,9 @@ export default function EffectsCanvas() {
         const smokeTex = makeSmokeTexture()
         const particles: Particle[] = []
         const MAX_PARTICLES = 700
+        // 空转停机：无粒子时画布内容为空（透明），停止渲染循环省掉恒定 60fps 的空舞台渲染；
+        // 首个粒子生成时恢复。停机期间 ticker 不跑、渲染不发生，视觉无任何变化。
+        let particlesActive = false
 
         function spawn(opts: {
           x: number
@@ -131,6 +134,10 @@ export default function EffectsCanvas() {
           sway?: number
         }): void {
           if (particles.length >= MAX_PARTICLES) return
+          if (!particlesActive) {
+            particlesActive = true
+            app.start()
+          }
           const sprite = new Sprite(opts.tex === 'ring' ? ringTex : opts.tex === 'smoke' ? smokeTex : glowTex)
           sprite.anchor.set(0.5)
           sprite.x = opts.x
@@ -412,6 +419,12 @@ export default function EffectsCanvas() {
           last = now
 
           // 粒子更新
+          if (particles.length === 0) {
+            // 全部粒子已消散：本帧之后停机（spawn 会重新 start）
+            app.stop()
+            particlesActive = false
+            return
+          }
           for (let i = particles.length - 1; i >= 0; i--) {
             const p = particles[i]
             p.life -= dt
@@ -436,6 +449,8 @@ export default function EffectsCanvas() {
           }
         }
         app.ticker.add(tick)
+        // 初始无粒子：直接进入空转停机，首个特效请求经 spawn 恢复渲染循环
+        app.stop()
 
         cleanup = () => {
           app.ticker.remove(tick)

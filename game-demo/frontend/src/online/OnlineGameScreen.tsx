@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import PlayingCard from '../cards/PlayingCard'
+import PlayingCard, { CardDefsHost } from '../cards/PlayingCard'
 import EffectsCanvas from '../effects/EffectsCanvas'
 import { registerAnchor } from '../effects/anchors'
 import { AudioManager } from '../audio/AudioManager'
@@ -261,6 +261,8 @@ export default function OnlineGameScreen() {
 
   return (
     <div className="online-shell has-backdrop">
+      {/* 牌面共享 SVG 资源定义（渐变/滤镜/图案全文档只挂一份） */}
+      <CardDefsHost />
       {/* 牌桌背景（四层：材质/血迹/宗教装饰/烟雾；单人联机共用，随全局压迫等级变化） */}
       <TableBackdrop ambient={ambient} seed={game.gameId} />
       <EffectsCanvas />

@@ -160,6 +160,19 @@ function CardDefs() {
   )
 }
 
+/**
+ * 共享牌面资源定义：渐变/滤镜/图案经 url(#id) 全文档解析，整个应用挂载一份即可。
+ * 每张牌各自重复声明既膨胀 DOM（每张 ~10 个无效节点），又造成文档级重复 id——
+ * 引用按文档序命中第一份，首张牌卸载/重排时其余牌的渐变与滤镜会瞬时失联。
+ */
+export function CardDefsHost() {
+  return (
+    <svg width="0" height="0" style={{ position: 'absolute' }} aria-hidden="true" data-fd-card-defs="">
+      <CardDefs />
+    </svg>
+  )
+}
+
 function SuitGlyph({ suit, x, y, size, color, inv }: { suit: string; x: number; y: number; size: number; color: string; inv?: boolean }) {
   const path = SUIT_PATHS[suit] ?? SUIT_PATHS.SPADES
   const scale = size / 100
@@ -297,7 +310,6 @@ function CardFace({ card }: { card: DisplayCard }) {
   const color = cardColor(card)
   return (
     <svg viewBox="0 0 250 350" className="card-svg">
-      <CardDefs />
       <rect x={1} y={1} width={248} height={348} rx={14} fill="url(#cardPaper)" stroke="#8a6d3b" strokeWidth={1.5} filter="url(#paperGrain)" />
       <rect x={8} y={8} width={234} height={334} rx={10} fill="none" stroke="url(#goldStroke)" strokeWidth={2.6} />
       <rect x={14} y={14} width={222} height={322} rx={8} fill="none" stroke={color} strokeWidth={0.8} opacity={0.5} />
@@ -316,7 +328,6 @@ function CardFace({ card }: { card: DisplayCard }) {
 function CardBack() {
   return (
     <svg viewBox="0 0 250 350" className="card-svg">
-      <CardDefs />
       <rect x={1} y={1} width={248} height={348} rx={14} fill="url(#cardBackField)" stroke="#2a0406" strokeWidth={2} />
       <rect x={8} y={8} width={234} height={334} rx={10} fill="none" stroke="url(#goldStroke)" strokeWidth={2.6} />
       <rect x={16} y={16} width={218} height={318} rx={7} fill="url(#lattice)" stroke={GOLD_DARK} strokeWidth={1} />

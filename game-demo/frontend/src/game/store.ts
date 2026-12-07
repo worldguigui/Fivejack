@@ -534,6 +534,9 @@ export const useGameStore = create<StoreState>((set, get) => {
 
     /** 轮询快照：首次直接同步；之后把新事件加入回放队列。 */
     applyPolled(view) {
+      // 空转守卫：服务端按事件溯源推进状态，无新事件且游标未动 ⇒ 快照与本地一致。
+      // 跳过本次 set，避免空闲界面按 900ms 轮询节拍整屏重渲染（发牌回放/操作照常走下方增量路径）。
+      if (get().display && view.eventCursor === cursor && view.newEvents.length === 0) return
       set({ view })
       syncPressureHum()
       if (!get().display) {
@@ -638,6 +641,8 @@ export const useGameStore = create<StoreState>((set, get) => {
       sessionEpoch++ // 使在途的轮询/操作响应失效
       replay.clear()
       cursor = 0
+      // 对局现场销毁 = 压迫会话结束：任何退出路径（含浏览器返回键绕过退出按钮）都不得残留 hum 循环
+      AudioManager.endPressureSession()
       set({ view: null, display: null, busy: false, ticker: [], selectedId: null })
     },
   }

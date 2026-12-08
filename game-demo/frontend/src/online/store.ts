@@ -9,7 +9,7 @@
 import { create } from 'zustand'
 import { ApiError, api } from '../api/client'
 import type { GameView, RoomView, WelcomeData, ErrorData, AuthResult } from '../net/protocol'
-import type { GameEvent, HandView } from '../game/types'
+import type { DealerView, GameEvent, HandView } from '../game/types'
 import { WsClient } from '../net/ws'
 import { AudioManager, type SoundId } from '../audio/AudioManager'
 import { fxBus } from '../effects/fxBus'
@@ -212,18 +212,6 @@ function playEventFeedback(events: GameEvent[]): void {
 // "渲染完成"反向信号，各客户端本地节奏独立，互不需要同步。
 // ---------------------------------------------------------------------------
 
-/** 深拷贝渲染视图（回放每步都要新引用，zustand 才会触发重渲染）。 */
-function cloneView(v: GameView): GameView {
-  const cloneHands = (hands: HandView[]): HandView[] =>
-    hands.map((h) => ({ ...h, cards: h.cards.map((c) => ({ ...c })) }))
-  return {
-    ...v,
-    dealer: { ...v.dealer, cards: v.dealer.cards.map((c) => ({ ...c })) },
-    player: v.player ? { ...v.player, hands: cloneHands(v.player.hands) } : v.player,
-    tablePlayers: v.tablePlayers?.map((p) => ({ ...p, hands: cloneHands(p.hands) })),
-  }
-}
-
 /** 空局视图：保留座位/规则/阶段结构，手牌与庄家牌清空——开局发牌回放的起点。 */
 function blankRoundView(view: GameView): GameView {
   const stripHands = (hands: HandView[]): HandView[] =>
@@ -238,18 +226,6 @@ function blankRoundView(view: GameView): GameView {
     tablePlayers: view.tablePlayers?.map((p) => ({ ...p, hands: stripHands(p.hands) })),
     newEvents: [],
   }
-}
-
-/** 在渲染视图中按 handId 找手牌（本人 player.hands 与桌位 tablePlayers 可能各有一份，一并更新）。 */
-function findHands(view: GameView, handId: string): HandView[] {
-  const found: HandView[] = []
-  if (view.player) {
-    for (const h of view.player.hands) if (h.id === handId) found.push(h)
-  }
-  for (const p of view.tablePlayers ?? []) {
-    for (const h of p.hands) if (h.id === handId) found.push(h)
-  }
-  return found
 }
 
 /**
@@ -270,64 +246,104 @@ function isRoundStartSnapshot(view: GameView): boolean {
   return allHands.every((h) => h.cards.length <= 2)
 }
 
+/**
+ * 只克隆受事件影响的手牌（结构共享）：本人 player.hands 与桌位 tablePlayers
+ * 两份各自动更新；其余玩家/手牌/卡牌保持旧引用，memo 化的卡牌组件据此跳过
+ * 重渲染，回放的每一步只重画受影响的那组手牌。
+ */
+function updateHandsById(view: GameView, handId: string, mutate: (h: HandView) => void): GameView {
+  let { player, tablePlayers } = view
+  if (player) {
+    const idx = player.hands.findIndex((h) => h.id === handId)
+    if (idx >= 0) {
+      const hands = player.hands.slice()
+      const target = player.hands[idx]
+      const hand: HandView = { ...target, cards: [...target.cards] }
+      mutate(hand)
+      hands[idx] = hand
+      player = { ...player, hands }
+    }
+  }
+  if (tablePlayers) {
+    let changed = false
+    const next = tablePlayers.map((p) => {
+      const idx = p.hands.findIndex((h) => h.id === handId)
+      if (idx < 0) return p
+      changed = true
+      const hands = p.hands.slice()
+      const target = p.hands[idx]
+      const hand: HandView = { ...target, cards: [...target.cards] }
+      mutate(hand)
+      hands[idx] = hand
+      return { ...p, hands }
+    })
+    if (changed) tablePlayers = next
+  }
+  return { ...view, player, tablePlayers }
+}
+
 /** 把单条事件应用到渲染视图（与练习模式 applyEvent 同一套表现语义，形状为联机 GameView）。 */
 function applyEventToGameView(view: GameView, ev: GameEvent): GameView {
-  const next = cloneView(view)
-  const bustLimit = next.rules.bustLimit
+  const bustLimit = view.rules.bustLimit
   switch (ev.type) {
     case 'CardDealt': {
       const card = ev.card
         ? { suit: ev.card.suit, rank: ev.card.rank, faceUp: ev.faceUp }
         : { suit: null, rank: null, faceUp: false }
       if (ev.handId === 'dealer') {
-        next.dealer.cards.push(card)
-        next.dealer.cardCount = next.dealer.cards.length
-        next.dealer.faceUpPoints = handPoints(next.dealer.cards.filter((c) => c.faceUp), bustLimit)
-      } else {
-        for (const h of findHands(next, ev.handId)) {
-          h.cards.push(card)
-          h.visiblePoints = handPoints(h.cards, bustLimit)
-        }
+        const dealer: DealerView = { ...view.dealer, cards: [...view.dealer.cards] }
+        dealer.cards.push(card)
+        dealer.cardCount = dealer.cards.length
+        dealer.faceUpPoints = handPoints(dealer.cards.filter((c) => c.faceUp), bustLimit)
+        return { ...view, dealer }
       }
-      break
+      return updateHandsById(view, ev.handId, (h) => {
+        h.cards.push(card)
+        h.visiblePoints = handPoints(h.cards, bustLimit)
+      })
     }
     case 'CardRevealed': {
       if (ev.handId === 'dealer') {
-        const c = next.dealer.cards[ev.cardIndex]
+        const dealer: DealerView = { ...view.dealer, cards: [...view.dealer.cards] }
+        const c = dealer.cards[ev.cardIndex]
         if (c && ev.card) {
-          next.dealer.cards[ev.cardIndex] = { suit: ev.card.suit, rank: ev.card.rank, faceUp: true }
-          if (next.dealer.cards.every((x) => x.faceUp)) {
-            next.dealer.faceUpPoints = handPoints(next.dealer.cards, bustLimit)
+          dealer.cards[ev.cardIndex] = { suit: ev.card.suit, rank: ev.card.rank, faceUp: true }
+          if (dealer.cards.every((x) => x.faceUp)) {
+            dealer.faceUpPoints = handPoints(dealer.cards, bustLimit)
           }
         }
-        break
+        return { ...view, dealer }
       }
-      for (const h of findHands(next, ev.handId)) {
+      return updateHandsById(view, ev.handId, (h) => {
         const c = h.cards[ev.cardIndex]
         if (c && ev.card) {
           h.cards[ev.cardIndex] = { suit: ev.card.suit, rank: ev.card.rank, faceUp: true }
           h.visiblePoints = handPoints(h.cards, bustLimit)
         }
-      }
-      break
+      })
     }
     case 'MultiplierChanged':
-      for (const h of findHands(next, ev.handId)) h.multiplier = ev.newValue
-      break
+      return updateHandsById(view, ev.handId, (h) => {
+        h.multiplier = ev.newValue
+      })
     case 'JackFormed':
-      for (const h of findHands(next, ev.handId)) h.status = 'JACK'
-      break
+      return updateHandsById(view, ev.handId, (h) => {
+        h.status = 'JACK'
+      })
     case 'FiveDragonFormed':
-      for (const h of findHands(next, ev.handId)) h.status = 'FIVE_DRAGON'
-      break
+      return updateHandsById(view, ev.handId, (h) => {
+        h.status = 'FIVE_DRAGON'
+      })
     case 'HandBusted':
-      for (const h of findHands(next, ev.handId)) h.busted = true
-      break
+      return updateHandsById(view, ev.handId, (h) => {
+        h.busted = true
+      })
     case 'HandStood':
-      for (const h of findHands(next, ev.handId)) if (h.status === 'PLAYING') h.status = 'STAND'
-      break
+      return updateHandsById(view, ev.handId, (h) => {
+        if (h.status === 'PLAYING') h.status = 'STAND'
+      })
     case 'HandSettled':
-      for (const h of findHands(next, ev.handId)) {
+      return updateHandsById(view, ev.handId, (h) => {
         h.settled = true
         h.result = {
           outcome: ev.outcome,
@@ -338,15 +354,15 @@ function applyEventToGameView(view: GameView, ev: GameEvent): GameView {
           earlyComparison: ev.earlyComparison,
           note: ev.note,
         }
-      }
-      break
+      })
     case 'BalanceChanged':
-      if (next.player && ev.playerId === next.player.id) next.player = { ...next.player, balance: ev.newBalance }
-      break
+      if (view.player && ev.playerId === view.player.id) {
+        return { ...view, player: { ...view.player, balance: ev.newBalance } }
+      }
+      return view
     default:
-      break
+      return view
   }
-  return next
 }
 
 /** 开局回放泵：事件逐条应用到 display，音效/特效随回放节奏逐条触发（不批量抢播）。 */

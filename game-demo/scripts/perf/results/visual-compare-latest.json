@@ -1,6 +1,6 @@
 {
   "dirA": "D:\\codes\\Fivejack\\game-demo\\scripts\\perf\\shots\\visual-a",
-  "dirB": "D:\\codes\\Fivejack\\game-demo\\scripts\\perf\\shots\\p0-visual",
+  "dirB": "D:\\codes\\Fivejack\\game-demo\\scripts\\perf\\shots\\p1-visual",
   "threshold": 24,
   "results": {
     "V1-start-overlay.png": {
@@ -10,10 +10,10 @@
       "hotBlocks": ""
     },
     "V10-online-dealer-view.png": {
-      "diffPixels": 0,
-      "maxChannelSumDiff": 0,
-      "meanDiff": 0,
-      "hotBlocks": ""
+      "diffPixels": 1,
+      "maxChannelSumDiff": 38,
+      "meanDiff": 38,
+      "hotBlocks": "2_5:1"
     },
     "V2-dealt-4h.png": {
       "diffPixels": 0,
@@ -64,5 +64,5 @@
       "hotBlocks": ""
     }
   },
-  "totalDiff": 5
+  "totalDiff": 6
 }

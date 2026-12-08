@@ -1,3 +1,4 @@
+import { memo } from 'react'
 import { motion } from 'framer-motion'
 import type { DisplayCard } from '../game/types'
 
@@ -360,20 +361,29 @@ function CardBack() {
   )
 }
 
+/** 默认飞入起点（从右上方牌堆方向）：模块级常量，引用稳定才能配合 memo 跳过重渲染。 */
+const FROM_DEFAULT = { x: 150, y: -230, rotate: -14 }
+
 export interface PlayingCardProps {
   card: DisplayCard
   /** 飞入动画的起点偏移（默认从右上方牌堆方向）。 */
   from?: { x: number; y: number; rotate?: number }
   /** 飞入延迟（秒）。 */
   delay?: number
+  /**
+   * 本组手牌的扇形张角（度）：牌数变化时同组每张牌的张角都会重排，把它纳入
+   * memo 比较，保证同组卡牌重渲染并续播 layout 重排动画；其他组的卡牌不受影响。
+   */
+  fan?: number
 }
 
-export default function PlayingCard({ card, from, delay = 0 }: PlayingCardProps) {
-  const f = from ?? { x: 150, y: -230, rotate: -14 }
+function PlayingCardImpl({ card, from, delay = 0, fan }: PlayingCardProps) {
+  const f = from ?? FROM_DEFAULT
   return (
     <motion.div
       className="card-wrap"
       layout
+      data-fan={fan}
       initial={{ x: f.x, y: f.y, rotate: f.rotate ?? -14, opacity: 0.5, scale: 0.86 }}
       animate={{ x: 0, y: 0, rotate: 0, opacity: 1, scale: 1 }}
       transition={{ type: 'spring', stiffness: 210, damping: 24, delay }}
@@ -389,3 +399,5 @@ export default function PlayingCard({ card, from, delay = 0 }: PlayingCardProps)
     </motion.div>
   )
 }
+
+export default memo(PlayingCardImpl)

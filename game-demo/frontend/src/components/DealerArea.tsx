@@ -14,6 +14,9 @@ const STATUS_LABELS: Record<string, string> = {
   JACK: 'JACK',
 }
 
+/** 飞入起点常量：引用稳定，配合 PlayingCard 的 memo 跳过未变化卡牌的重渲染。 */
+const FROM_DEALER = { x: -40, y: -170, rotate: 8 }
+
 function dealerHint(phase: string | undefined, holeRevealed: boolean, status: string | null): string {
   if (status === 'BUST') return '庄家爆牌'
   if (status === 'FIVE_DRAGON') return '庄家组成五小龙'
@@ -62,7 +65,7 @@ export default function DealerArea() {
           <PlayingCard
             key={`${i}-${card.suit ?? 'hidden'}`}
             card={card}
-            from={{ x: -40, y: -170, rotate: 8 }}
+            from={FROM_DEALER}
             delay={i === 0 ? 0 : 0.05}
           />
         ))}

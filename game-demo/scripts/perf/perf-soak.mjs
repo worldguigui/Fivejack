@@ -56,7 +56,7 @@ async function run() {
         longTasks: p.longTasks ?? 0,
       }
       samples.push(sample)
-      writeFileSync(jsonl, JSON.stringify(sample) + '\n', { flag: 'append' })
+      writeFileSync(jsonl, JSON.stringify(sample) + '\n', { flag: 'a' })
       console.log(`[${sample.elapsedMin}min] round=${rounds} heap=${sample.heapUsedKB}KB nodes=${sample.nodes} listeners=${sample.listeners} src=${sample.srcCreated}/${sample.srcStarted} canvases=${sample.canvases}`)
     }
   }

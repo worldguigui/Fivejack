@@ -67,14 +67,6 @@ function blankDisplay(view: GameView, balance: number = STARTING_BALANCE): Displ
   }
 }
 
-function copyDisplay(d: DisplayState): DisplayState {
-  return {
-    dealer: { ...d.dealer, cards: d.dealer.cards.map((c) => ({ ...c })) },
-    hands: d.hands.map((h) => ({ ...h, cards: h.cards.map((c) => ({ ...c })), fxSeq: h.fxSeq })),
-    balance: d.balance,
-  }
-}
-
 function displayEquals(a: DisplayState, b: DisplayState): boolean {
   return JSON.stringify(a) === JSON.stringify(b)
 }
@@ -149,22 +141,27 @@ export const useGameStore = create<StoreState>((set, get) => {
     replay.enqueue(events)
   }
 
+  // 事件只克隆受影响的手牌/庄家（结构共享）：其余手牌与卡牌保持旧引用，
+  // memo 化的卡牌组件据此跳过重渲染，单条事件不再整屏重放所有 SVG。
   function updateHand(handId: string, mutate: (h: HandDisplay) => void) {
     const display = get().display
     if (!display) return
-    const next = copyDisplay(display)
-    const hand = next.hands.find((h) => h.id === handId)
-    if (!hand) return
+    const idx = display.hands.findIndex((h) => h.id === handId)
+    if (idx < 0) return
+    const target = display.hands[idx]
+    const hand: HandDisplay = { ...target, cards: [...target.cards] }
     mutate(hand)
-    set({ display: next })
+    const hands = display.hands.slice()
+    hands[idx] = hand
+    set({ display: { ...display, hands } })
   }
 
   function updateDealer(mutate: (d: DisplayState['dealer']) => void) {
     const display = get().display
     if (!display) return
-    const next = copyDisplay(display)
-    mutate(next.dealer)
-    set({ display: next })
+    const dealer: DisplayState['dealer'] = { ...display.dealer, cards: [...display.dealer.cards] }
+    mutate(dealer)
+    set({ display: { ...display, dealer } })
   }
 
   function bustLimit(): number {
@@ -420,9 +417,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       case 'BalanceChanged':
         set((s) => {
           if (!s.display) return s
-          const next = copyDisplay(s.display)
-          next.balance = ev.newBalance
-          return { display: next }
+          return { display: { ...s.display, balance: ev.newBalance } }
         })
         break
 

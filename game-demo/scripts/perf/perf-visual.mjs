@@ -8,13 +8,14 @@
 import { createRequire } from 'node:module'
 import { mkdirSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
-import { chromium } from './harness.mjs'
+import { chromium, firefox } from './harness.mjs'
 
 const require2 = createRequire(import.meta.url)
 void require2
 
 const LABEL = process.argv[2] ?? 'visual-baseline'
 const APP = process.argv[3] ?? 'http://localhost:4173'
+const BROWSER = process.argv[4] ?? 'chromium'
 const OUT = fileURLToPath(new URL(`./shots/${LABEL}/`, import.meta.url))
 mkdirSync(OUT, { recursive: true })
 
@@ -111,7 +112,7 @@ async function pushState(page, view, waitMs) {
 }
 
 async function run() {
-  const browser = await chromium.launch()
+  const browser = BROWSER === 'firefox' ? await firefox.launch() : await chromium.launch()
   const page = await browser.newPage({ viewport: { width: 1440, height: 860 } })
   const errors = []
   page.on('pageerror', (e) => errors.push(String(e)))

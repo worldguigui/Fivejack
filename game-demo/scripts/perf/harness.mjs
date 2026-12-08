@@ -123,7 +123,8 @@ export async function startPractice(page, handCount) {
       return s.view && s.display && s.display.hands.length === n && !s.busy
     },
     handCount,
-    { timeout: 60000 },
+    // headless SwiftShader 下基线版（pixi 恒定渲染）回放显著变慢，放宽到 3 分钟
+    { timeout: 180000 },
   )
 }
 

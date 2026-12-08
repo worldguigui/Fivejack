@@ -20,6 +20,9 @@ const STATUS_LABELS: Record<string, string> = {
   JACK: 'JACK',
 }
 
+/** 飞入起点常量：引用稳定，配合 PlayingCard 的 memo 跳过未变化卡牌的重渲染。 */
+const FROM_HAND = { x: 170, y: -240, rotate: -12 }
+
 function HandCards({ hand }: { hand: HandDisplay }) {
   const n = hand.cards.length
   return (
@@ -36,7 +39,7 @@ function HandCards({ hand }: { hand: HandDisplay }) {
               zIndex: i,
             }}
           >
-            <PlayingCard card={card} from={{ x: 170, y: -240, rotate: -12 }} />
+            <PlayingCard card={card} from={FROM_HAND} fan={fanAngle} />
           </div>
         )
       })}

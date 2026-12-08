@@ -41,7 +41,7 @@ function Cards({ cards, w }: { cards: CardView[]; w: number }) {
   return (
     <div className="mini-cards" style={{ ['--mc-w' as string]: `${w}px` }}>
       {cards.map((c, i) => (
-        <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
+        <PlayingCard key={i} card={c} />
       ))}
     </div>
   )
@@ -315,7 +315,7 @@ export default function OnlineGameScreen() {
         )}
         <div className="dealer-cards">
           {game.dealer.cards.map((c, i) => (
-            <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
+            <PlayingCard key={i} card={c} />
           ))}
         </div>
         <div className="dealer-info">
@@ -402,7 +402,7 @@ export default function OnlineGameScreen() {
                 {h.result && <SettleVeil outcome={h.result.outcome} />}
                 <div className="cards">
                   {h.cards.map((c, i) => (
-                    <PlayingCard key={i} card={{ suit: c.suit, rank: c.rank, faceUp: c.faceUp }} />
+                    <PlayingCard key={i} card={c} />
                   ))}
                 </div>
                 <div className="hand-meta">

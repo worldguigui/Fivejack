@@ -298,7 +298,10 @@ body.body-scroll {
   padding: 12px 16px;
   background: rgba(248, 241, 222, 0.6);
 }
-.own-hands { display: flex; gap: 14px; flex-wrap: wrap; }
+.own-zone .hand-workbench { grid-template-columns: 190px minmax(0, 1fr); }
+.own-zone .hand-workspace { background: rgba(248, 241, 222, 0.6); }
+.own-zone .hand-workspace-content { align-items: center; justify-content: center; }
+.own-hands { display: flex; gap: 14px; flex-wrap: wrap; width: 100%; }
 .own-hand {
   position: relative;
   min-width: 0;
@@ -462,6 +465,8 @@ body.body-scroll {
   .own-hand .cards {
     --mc-w: 44px;
   }
+  /* 窄屏与练习模式一致：菜单横向置顶，内容工作区在下方 */
+  .own-zone .hand-workbench { grid-template-columns: 1fr; }
 
   /* 对手手牌：牌缩小 */
   .opp-hand .mini-cards {

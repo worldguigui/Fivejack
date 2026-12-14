@@ -10,6 +10,8 @@ import EventTicker from './components/EventTicker'
 import Countdown from './components/Countdown'
 import StartOverlay from './components/StartOverlay'
 import SettlementBanner from './components/SettlementBanner'
+import { HandNav, type HandNavItem } from './components/HandNav'
+import { HandWorkspace } from './components/HandWorkspace'
 import { useGameLoop } from './hooks/useGameLoop'
 import { AudioManager } from './audio/AudioManager'
 import { useGameStore } from './game/store'
@@ -17,54 +19,90 @@ import { api } from './api/client'
 import { useOnlineStore } from './online/store'
 import { AmbientPressure } from './components/pressure/AmbientPressure'
 import { TableBackdrop } from './components/backdrop/TableBackdrop'
-import { ambientOfSelected, selectedStateOf } from './game/pressure'
+import { ambientOfSelected, selectedStateOf, tierOf } from './game/pressure'
+
+const STATUS_TEXT: Record<string, string> = {
+  PLAYING: '操作中',
+  STAND: '待比点',
+  BUST: '爆牌',
+  FIVE_DRAGON: '五小龙',
+  JACK: 'JACK',
+}
 
 /**
- * 自适应卡宽：根据手牌组数与视口尺寸计算，保证所有面板
- * （含多行换行）完整放入可视区域，牌面不重叠到无法辨认。
+ * 自适应卡宽：内容工作区一次只展示一组手牌，按视口高度收缩到单组面板可完整容纳。
  */
-function useCardWidth(handCount: number): number {
+function useCardWidth(): number {
   const [width, setWidth] = useState(96)
   useLayoutEffect(() => {
     const compute = () => {
       const vw = window.innerWidth
       const vh = window.innerHeight
-      const availW = vw - 56
       // 顶栏 + 庄家区 + 底部操作区的固定占用；手机竖屏下各区已收紧，占用更小
       const chromeH = vw <= 640 ? 340 : 428
       const availH = Math.max(200, vh - chromeH)
-      const perRow = Math.max(1, Math.floor(availW / 170))
-      const rows = Math.max(1, Math.ceil(handCount / perRow))
-      let cardW = handCount <= 3 ? 104 : handCount <= 5 ? 96 : handCount <= 7 ? 84 : handCount <= 10 ? 72 : 60
-      // 多行时按可用高度收缩：面板高 ≈ cardW * 1.4 + 112
-      const maxByHeight = (availH / rows - 112) / 1.4
-      cardW = Math.max(50, Math.min(cardW, maxByHeight))
-      // 单行超宽时横向收缩（>8 组横向滚动兜底）
-      if (handCount > 10) {
-        cardW = Math.min(cardW, Math.max(50, (availW / handCount) - 34))
-      }
-      setWidth(Math.round(cardW))
+      // 面板高 ≈ cardW * 1.4 + 112
+      const maxByHeight = (availH - 112) / 1.4
+      setWidth(Math.round(Math.max(50, Math.min(104, maxByHeight))))
     }
     compute()
     window.addEventListener('resize', compute)
     return () => window.removeEventListener('resize', compute)
-  }, [handCount])
+  }, [])
   return width
 }
 
 function HandsZone() {
   const display = useGameStore((s) => s.display)
-  const cardW = useCardWidth(display?.hands.length ?? 0)
-  if (!display) return null
+  const selectedId = useGameStore((s) => s.selectedId)
+  const select = useGameStore((s) => s.select)
+  const roundKey = useGameStore((s) => s.view?.gameId ?? '')
+  const cardW = useCardWidth()
+
+  // 首份快照直显（不经回放泵）时同样补出默认选中；用户显式选中的手牌不会被抢占
+  useEffect(() => {
+    useGameStore.getState().ensureSelection()
+  }, [display?.hands])
+
+  if (!display || display.hands.length === 0) return null
+
+  const selectedIndex = Math.max(0, display.hands.findIndex((h) => h.id === selectedId))
+  const selected = display.hands[selectedIndex]
+  const items: HandNavItem[] = display.hands.map((h, i) => ({
+    id: h.id,
+    label: `第 ${i + 1} 组`,
+    pointsText: h.points > 0 ? `${h.points} 点` : `${h.cards.length} 张`,
+    multiplierText: `×${h.multiplier}`,
+    statusText: h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status),
+    tier: tierOf(h.multiplier),
+    selected: h.id === selectedId,
+    settled: h.settled,
+    outcome: h.result?.outcome,
+  }))
+
   return (
-    <section className="hands-zone" style={{ ['--card-w' as string]: `${cardW}px` }}>
-      {/* 内层居中布局：手牌过多时外层出现滑动条，面板不再被裁切 */}
-      <div className="hands-zone-inner">
-        {display.hands.map((hand, i) => (
-          <HandPanel key={hand.id} hand={hand} index={i} />
-        ))}
-      </div>
-    </section>
+    <div className="hand-workbench">
+      <HandNav items={items} onSelect={select} />
+      <HandWorkspace
+        handId={selected.id}
+        tier={tierOf(selected.multiplier)}
+        status={selected.status}
+        settled={selected.settled}
+        busted={selected.busted || selected.status === 'BUST'}
+        special={selected.status === 'FIVE_DRAGON' || selected.status === 'JACK'}
+        outcome={selected.result?.outcome}
+        roundKey={roundKey}
+      >
+        <section className="hands-zone" style={{ ['--card-w' as string]: `${cardW}px` }}>
+          {/* 面板保持挂载、仅隐藏未选中项：切换菜单不重置手牌数据与动画 */}
+          <div className="hands-zone-inner">
+            {display.hands.map((hand, i) => (
+              <HandPanel key={hand.id} hand={hand} index={i} />
+            ))}
+          </div>
+        </section>
+      </HandWorkspace>
+    </div>
   )
 }
 

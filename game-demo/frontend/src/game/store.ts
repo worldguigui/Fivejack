@@ -101,6 +101,8 @@ interface StoreState {
   stand(): Promise<void>
   dealerStepOnce(): Promise<void>
   select(id: string): void
+  /** 选中为空或指向已不存在的手牌时补选第一组可操作手牌（无点击音）。 */
+  ensureSelection(): void
   pushTicker(text: string, kind?: TickerEntry['kind']): void
   pushError(e: unknown): void
   toggleMute(): void
@@ -128,12 +130,7 @@ export const useGameStore = create<StoreState>((set, get) => {
       }
       // 默认选中：仅当选中为空或指向已不存在的手牌（新局）时补选第一组可操作手牌。
       // 用户显式选中的停牌/爆牌/已结算手牌不会被抢占——环境视觉与结果反馈跟随其选中。
-      const sel = get().selectedId
-      const hands = get().display?.hands ?? []
-      if (!sel || !hands.some((h) => h.id === sel)) {
-        const activeHands = hands.filter((h) => h.status === 'PLAYING')
-        set({ selectedId: activeHands[0]?.id ?? null })
-      }
+      get().ensureSelection()
     },
   }, REPLAY_DELAYS)
 
@@ -605,6 +602,14 @@ export const useGameStore = create<StoreState>((set, get) => {
     select(id) {
       AudioManager.play('click')
       set({ selectedId: id })
+    },
+
+    ensureSelection() {
+      const sel = get().selectedId
+      const hands = get().display?.hands ?? []
+      if (sel && hands.some((h) => h.id === sel)) return
+      const active = hands.filter((h) => h.status === 'PLAYING')
+      set({ selectedId: active[0]?.id ?? hands[0]?.id ?? null })
     },
 
     pushTicker(text, kind = 'info') {

@@ -1,14 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion'
 import PlayingCard from '../cards/PlayingCard'
-import { registerAnchor } from '../effects/anchors'
 import { tierOf } from '../game/pressure'
-import { handJackSwordVisible } from '../game/jackVisibility'
 import SettleStamp, { resultStampOf } from './SettleStamp'
-import { PressureVignette } from './pressure/PressureVignette'
 import { MultiplierBadge } from './pressure/MultiplierBadge'
-import { HandOmen } from './pressure/HandOmen'
-import { SettleVeil } from './pressure/SettleVeil'
-import { JackSword } from './jack/JackSword'
 import { useGameStore } from '../game/store'
 import type { HandDisplay, HandSettlementView } from '../game/types'
 
@@ -50,9 +44,7 @@ function HandCards({ hand }: { hand: HandDisplay }) {
 
 export default function HandPanel({ hand, index }: { hand: HandDisplay; index: number }) {
   const selectedId = useGameStore((s) => s.selectedId)
-  const select = useGameStore((s) => s.select)
   const phase = useGameStore((s) => s.view?.phase)
-  const roundKey = useGameStore((s) => s.view?.gameId ?? '')
 
   const tier = tierOf(hand.multiplier)
   const selected = selectedId === hand.id
@@ -63,16 +55,11 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
   const ribbonStatus = hand.status !== 'PLAYING' || hand.busted
     ? (hand.status === 'PLAYING' ? 'BUST' : hand.status)
     : null
-  // Jack 圣剑：练习模式查看者恒为该组拥有者（§可见性规则统一走 jackVisibility）
-  const showJackSword = handJackSwordVisible({
-    status: hand.status,
-    viewerIsOwner: true,
-    settled: hand.settled,
-  })
 
   return (
     <motion.article
       layout
+      hidden={!selected}
       className={[
         'hand-panel',
         `pressure-${tier}`,
@@ -85,18 +72,7 @@ export default function HandPanel({ hand, index }: { hand: HandDisplay; index: n
       ]
         .filter(Boolean)
         .join(' ')}
-      onClick={() => select(hand.id)}
-      ref={(el) => registerAnchor(hand.id, el)}
     >
-      {/* 倍率压迫暗角（层级越高越强，只影响本组区域；统一视觉组件） */}
-      <PressureVignette />
-      {/* 局部危险装饰：血丝/血红眼睛/荆棘/圣辉随倍率逐级显现（上层，单机与联机共用） */}
-      <HandOmen tier={tier} />
-      {/* Jack 亮银圣剑（判定成立即常驻；可见性与生命周期统一管理） */}
-      {showJackSword && <JackSword roundKey={roundKey} />}
-      {/* 结算状态层：胜负反馈（胜利恢复/失败血迹/平局法阵停滞） */}
-      {hand.result && <SettleVeil outcome={hand.result.outcome} />}
-
       <header className="hand-header">
         <span className="hand-name">第 {index + 1} 组</span>
         <span className="hand-bet">{hand.cards.length} 张</span>

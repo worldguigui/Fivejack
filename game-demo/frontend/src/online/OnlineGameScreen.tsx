@@ -6,11 +6,11 @@ import { AudioManager } from '../audio/AudioManager'
 import { tierOf, tierForKnownCards, ambientOfSelected, selectedStateOf, dealerOutcomeOf, type SelectedHandState } from '../game/pressure'
 import { handJackSwordVisible, dealerJackSwordVisible } from '../game/jackVisibility'
 import { AmbientPressure } from '../components/pressure/AmbientPressure'
-import { PressureVignette } from '../components/pressure/PressureVignette'
 import { MultiplierBadge } from '../components/pressure/MultiplierBadge'
 import { HandOmen } from '../components/pressure/HandOmen'
-import { SettleVeil } from '../components/pressure/SettleVeil'
 import { JackSword } from '../components/jack/JackSword'
+import { HandNav, type HandNavItem } from '../components/HandNav'
+import { HandWorkspace } from '../components/HandWorkspace'
 import SettleStamp from '../components/SettleStamp'
 import { TableBackdrop } from '../components/backdrop/TableBackdrop'
 import type { CardView, HandView, PlayerView } from '../game/types'
@@ -237,6 +237,21 @@ export default function OnlineGameScreen() {
   }
   const ambient = ambientOfSelected(selected)
 
+  // 自己的手牌导航：数值全部取自服务端下发的本人视图（倍率/爆牌标记仅本人可见），
+  // 菜单只做展示，不推导任何隐藏信息。
+  const ownNavItems: HandNavItem[] = ownHands.map((h, i) => ({
+    id: h.id,
+    label: `第 ${i + 1} 组`,
+    pointsText: `${h.visiblePoints} 点`,
+    multiplierText: `×${h.multiplier ?? '?'}`,
+    statusText: h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status),
+    tier: tierOf(h.multiplier ?? 0),
+    selected: h.id === selectedHandId,
+    settled: h.settled,
+    outcome: h.result?.outcome,
+  }))
+  const ownSelected = ownHands.find((h) => h.id === selectedHandId) ?? ownHands[0]
+
   const prompt = replaying
     ? '发牌中……'
     : isHouseViewer
@@ -362,8 +377,8 @@ export default function OnlineGameScreen() {
         </div>
       )}
 
-      {/* 自己的区域 */}
-      {!isHouseViewer && (
+      {/* 自己的区域：菜单导航 + 单组内容工作区 */}
+      {!isHouseViewer && ownSelected && (
         <div className="own-zone">
           <div className="prompt-line" style={{ marginBottom: 8 }}>{prompt}</div>
           {phase === 'OPERATION' && myActiveHands.length > 0 && game.countdown && (
@@ -371,60 +386,66 @@ export default function OnlineGameScreen() {
               <CountdownBar deadlineEpochMs={game.countdown.deadlineEpochMs} durationMs={game.countdown.durationMs} />
             </div>
           )}
-          <div className="own-hands">
-            {ownHands.map((h) => {
-              // 自己的 Jack：判定成立（服务端下发 JACK 状态）即立即显示圣剑，
-              // 不等待比点/揭牌（§可见性表：玩家 Jack 判定后双方可见）
-              const showJackSword = handJackSwordVisible({
-                status: h.status,
-                viewerIsOwner: true,
-                settled: h.settled,
-              })
-              return (
-              <div
-                key={h.id}
-                className={[
-                  'own-hand',
-                  `pressure-${tierOf(h.multiplier ?? 0)}`,
-                  h.status === 'BUST' || h.busted ? 'is-bust' : '',
-                  h.status === 'JACK' ? 'is-jack' : '',
-                  h.status === 'PLAYING' && phase === 'OPERATION' ? 'active' : '',
-                  h.result ? `is-settled-${h.result.outcome.toLowerCase()}` : '',
-                  'own-selectable',
-                  selectedHandId === h.id ? 'is-selected' : '',
-                ].filter(Boolean).join(' ')}
-                onClick={() => { AudioManager.play('click'); selectHand(h.id) }}
-                ref={(el) => registerAnchor(h.id, el)}
-              >
-                <PressureVignette />
-                <HandOmen tier={tierOf(h.multiplier ?? 0)} />
-                {showJackSword && <JackSword roundKey={game.gameId} />}
-                {h.result && <SettleVeil outcome={h.result.outcome} />}
-                <div className="cards">
-                  {h.cards.map((c, i) => (
-                    <PlayingCard key={i} card={c} />
-                  ))}
-                </div>
-                <div className="hand-meta">
-                  <span className="points-pill">{h.visiblePoints} 点</span>
-                  <MultiplierBadge multiplier={h.multiplier} tier={tierOf(h.multiplier ?? 0)} compact />
-                  {/* 爆牌但未停牌：操作状态仍是 PLAYING，凭本人可见的 busted 标记如实提示 */}
-                  <span>{h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status)}</span>
-                </div>
-                {h.status === 'PLAYING' && phase === 'OPERATION' && (
-                  <div className="hand-actions">
-                    {/* 操作即选中：全局环境跟随正在操作的那组手牌；开局发牌回放期间禁用 */}
-                    <button className="btn-gold" disabled={replaying || !!h.busted}
-                      onClick={(e) => { e.stopPropagation(); selectHand(h.id); hit(h.id) }}>抽牌 HIT</button>
-                    <button className="btn-ghost" disabled={replaying}
-                      onClick={(e) => { e.stopPropagation(); selectHand(h.id); stand(h.id) }}>停牌 STAND</button>
+          <div className="hand-workbench">
+            <HandNav
+              items={ownNavItems}
+              onSelect={(id) => { AudioManager.play('click'); selectHand(id) }}
+            />
+            <HandWorkspace
+              handId={ownSelected.id}
+              tier={tierOf(ownSelected.multiplier ?? 0)}
+              status={ownSelected.status}
+              settled={ownSelected.settled}
+              busted={ownSelected.busted === true || ownSelected.status === 'BUST'}
+              special={ownSelected.status === 'FIVE_DRAGON' || ownSelected.status === 'JACK'}
+              outcome={ownSelected.result?.outcome}
+              roundKey={game.gameId}
+            >
+              <div className="own-hands">
+                {ownHands.map((h) => (
+                  <div
+                    key={h.id}
+                    // 面板保持挂载、仅隐藏未选中项：切换菜单不重置手牌数据与动画
+                    hidden={selectedHandId !== h.id}
+                    className={[
+                      'own-hand',
+                      `pressure-${tierOf(h.multiplier ?? 0)}`,
+                      h.status === 'BUST' || h.busted ? 'is-bust' : '',
+                      h.status === 'JACK' ? 'is-jack' : '',
+                      h.status === 'PLAYING' && phase === 'OPERATION' ? 'active' : '',
+                      h.result ? `is-settled-${h.result.outcome.toLowerCase()}` : '',
+                      'own-selectable',
+                      selectedHandId === h.id ? 'is-selected' : '',
+                    ].filter(Boolean).join(' ')}
+                    onClick={() => { AudioManager.play('click'); selectHand(h.id) }}
+                    ref={(el) => registerAnchor(h.id, el)}
+                  >
+                    <div className="cards">
+                      {h.cards.map((c, i) => (
+                        <PlayingCard key={i} card={c} />
+                      ))}
+                    </div>
+                    <div className="hand-meta">
+                      <span className="points-pill">{h.visiblePoints} 点</span>
+                      <MultiplierBadge multiplier={h.multiplier} tier={tierOf(h.multiplier ?? 0)} compact />
+                      {/* 爆牌但未停牌：操作状态仍是 PLAYING，凭本人可见的 busted 标记如实提示 */}
+                      <span>{h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status)}</span>
+                    </div>
+                    {h.status === 'PLAYING' && phase === 'OPERATION' && (
+                      <div className="hand-actions">
+                        {/* 操作即选中：全局环境跟随正在操作的那组手牌；开局发牌回放期间禁用 */}
+                        <button className="btn-gold" disabled={replaying || !!h.busted}
+                          onClick={(e) => { e.stopPropagation(); selectHand(h.id); hit(h.id) }}>抽牌 HIT</button>
+                        <button className="btn-ghost" disabled={replaying}
+                          onClick={(e) => { e.stopPropagation(); selectHand(h.id); stand(h.id) }}>停牌 STAND</button>
+                      </div>
+                    )}
+                    {/* 结算印章（与练习模式 HandPanel 同一款共享组件；联机文本只报结果不带金额） */}
+                    <SettleStamp result={h.result} withAmount={false} />
                   </div>
-                )}
-                {/* 结算印章（与练习模式 HandPanel 同一款共享组件；联机文本只报结果不带金额） */}
-                <SettleStamp result={h.result} withAmount={false} />
+                ))}
               </div>
-              )
-            })}
+            </HandWorkspace>
           </div>
         </div>
       )}

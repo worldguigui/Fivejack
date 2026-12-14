@@ -501,6 +501,140 @@ button {
   opacity: 0.4;
 }
 
+/* ==================================================================
+   手牌导航 + 内容工作区（菜单式布局）
+   左侧菜单只负责入口与信息展示；右侧工作区承载当前选中手牌的全部外围特效。
+   ================================================================== */
+.hand-workbench {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: 208px minmax(0, 1fr);
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+}
+
+.hand-nav {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  border: 1px solid var(--panel-border);
+  border-radius: 12px;
+  background: linear-gradient(180deg, rgba(248, 241, 222, 0.86), rgba(238, 228, 202, 0.86));
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.22);
+}
+.hand-nav-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 8px 10px;
+  font-size: 12px;
+  letter-spacing: 1px;
+  color: var(--text-dim);
+  border-bottom: 1px solid var(--gold-faint);
+}
+.hand-nav-count { font-size: 11px; }
+.hand-nav-list {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 6px;
+  overflow-y: auto;
+}
+.hand-nav-item {
+  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 6px;
+  padding: 7px 9px;
+  text-align: left;
+  font: inherit;
+  font-size: 12px;
+  color: var(--text);
+  cursor: pointer;
+  border: 1px solid rgba(110, 86, 46, 0.25);
+  border-left: 3px solid var(--hn-accent, rgba(201, 164, 92, 0.35));
+  border-radius: 8px;
+  background: rgba(255, 252, 242, 0.66);
+  transition: background 0.25s, border-color 0.25s, transform 0.25s, box-shadow 0.25s;
+}
+.hand-nav-item:hover { background: rgba(255, 252, 242, 0.96); }
+.hand-nav-item.is-selected {
+  border-color: var(--gold);
+  background: rgba(255, 248, 226, 0.96);
+  box-shadow: 0 0 0 1px rgba(201, 164, 92, 0.45), 0 0 14px rgba(201, 164, 92, 0.28);
+  transform: translateX(2px);
+}
+.hand-nav-item.is-settled { opacity: 0.72; }
+/* 菜单上的层级色标只是信息提示，不渲染手牌外围特效 */
+.hand-nav-item[data-tier='1'] { --hn-accent: rgba(163, 38, 56, 0.38); }
+.hand-nav-item[data-tier='2'] { --hn-accent: rgba(163, 38, 56, 0.55); }
+.hand-nav-item[data-tier='3'] { --hn-accent: rgba(212, 53, 42, 0.72); }
+.hand-nav-item[data-tier='5'] { --hn-accent: rgba(255, 176, 46, 0.85); }
+.hn-label { font-weight: 700; color: #4a3a26; }
+.hn-facts { display: flex; gap: 6px; align-items: baseline; }
+.hn-mult { color: #8a6a1c; font-weight: 700; }
+.hn-status { grid-column: 1 / -1; font-size: 10.5px; color: var(--text-dim); }
+
+/* 滑动箭头默认隐藏，仅窄屏横向菜单启用 */
+.hand-nav-arrow { display: none; }
+
+.hand-workspace {
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  border: 1px solid rgba(110, 86, 46, 0.42);
+  border-radius: 14px;
+  background: rgba(248, 241, 222, 0.34);
+  transition: background 0.6s, border-color 0.6s;
+}
+/* 原本包裹单组手牌的外围特效重新挂载到整个工作区，并裁剪在工作区内 */
+.hand-workspace > .pressure-vignette { inset: 0; border-radius: inherit; }
+.hand-workspace > .hand-omen,
+.hand-workspace > .jack-sword { border-radius: inherit; }
+.hand-workspace > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword) {
+  position: relative;
+  z-index: 1;
+}
+.hand-workspace-content {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.hand-workspace.pressure-2 { background: rgba(10, 2, 3, 0.18); }
+.hand-workspace.pressure-3 { background: rgba(12, 3, 3, 0.32); border-color: rgba(122, 30, 36, 0.4); }
+.hand-workspace.pressure-2,
+.hand-workspace.pressure-3,
+.hand-workspace.pressure-4,
+.hand-workspace.pressure-5 { --text: #e8dcc3; --text-dim: #a89877; }
+.hand-workspace.pressure-5 { border-color: rgba(255, 176, 46, 0.45); }
+.hand-workspace.pressure-5::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  z-index: 2;
+  border: 1px solid rgba(255, 176, 46, 0.32);
+  box-shadow: inset 0 0 30px rgba(108, 78, 16, 0.3);
+}
+
+/* 未选中的手牌保持挂载但不显示：切换菜单不改游戏状态、不打断动画 */
+.hand-panel[hidden], .own-hand[hidden] { display: none !important; }
+
 /* ---------- 手牌区 ---------- */
 
 .hands-zone {
@@ -775,6 +909,7 @@ button {
    不遮挡点数/花色/倍率/按钮（信息层在上）；裁剪在面板框内不外溢。 */
 .hand-panel > .jack-sword,
 .own-hand > .jack-sword,
+.hand-workspace > .jack-sword,
 .opp-hand > .jack-sword,
 .dealer-zone > .jack-sword,
 .dealer-area > .jack-sword {
@@ -1643,4 +1778,49 @@ button {
   .volume-slider {
     width: 48px;
   }
+
+  /* 手牌导航改为顶部横向条，工作区仍占满剩余空间 */
+  .hand-workbench {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 6px;
+  }
+  .hand-nav { max-height: 104px; }
+  .hand-nav-list {
+    flex-direction: row;
+    overflow-x: auto;
+    overflow-y: hidden;
+    /* 手牌多时可左右滑动，滑动结束吸附到最近一项 */
+    scroll-snap-type: x proximity;
+    scroll-padding-inline: 30px;
+    overscroll-behavior-x: contain;
+    padding: 6px 30px;
+  }
+  .hand-nav-item {
+    flex: 0 0 116px;
+    scroll-snap-align: start;
+  }
+  /* 滑动条左右箭头：覆盖在菜单两端，到边界自动禁用 */
+  .hand-nav-arrow {
+    position: absolute;
+    top: 50%;
+    z-index: 3;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 24px;
+    height: 40px;
+    padding: 0;
+    transform: translateY(-50%);
+    border: 1px solid var(--gold-dim);
+    border-radius: 6px;
+    background: rgba(255, 250, 235, 0.94);
+    color: #6e5416;
+    font: 22px/1 Georgia, serif;
+    cursor: pointer;
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+  }
+  .hand-nav-arrow:disabled { opacity: 0.32; cursor: default; }
+  .nav-arrow-prev { left: 3px; }
+  .nav-arrow-next { right: 3px; }
 }

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { AnimatePresence } from 'framer-motion'
 import EffectsCanvas from './effects/EffectsCanvas'
 import { CardDefsHost } from './cards/PlayingCard'
@@ -6,13 +6,13 @@ import TopBar from './components/TopBar'
 import DealerArea from './components/DealerArea'
 import HandPanel from './components/HandPanel'
 import ActionBar from './components/ActionBar'
-import EventTicker from './components/EventTicker'
 import Countdown from './components/Countdown'
 import StartOverlay from './components/StartOverlay'
 import SettlementBanner from './components/SettlementBanner'
 import { HandNav, type HandNavItem } from './components/HandNav'
 import { HandWorkspace } from './components/HandWorkspace'
 import { useGameLoop } from './hooks/useGameLoop'
+import { useCardWidth } from './hooks/useCardWidth'
 import { AudioManager } from './audio/AudioManager'
 import { useGameStore } from './game/store'
 import { api } from './api/client'
@@ -29,90 +29,23 @@ const STATUS_TEXT: Record<string, string> = {
   JACK: 'JACK',
 }
 
-/**
- * 自适应卡宽：内容工作区一次只展示一组手牌，按视口高度收缩到单组面板可完整容纳。
- */
-function useCardWidth(): number {
-  const [width, setWidth] = useState(96)
-  useLayoutEffect(() => {
-    const compute = () => {
-      const vw = window.innerWidth
-      const vh = window.innerHeight
-      // 顶栏 + 庄家区 + 底部操作区的固定占用；手机竖屏下各区已收紧，占用更小
-      const chromeH = vw <= 640 ? 340 : 428
-      const availH = Math.max(200, vh - chromeH)
-      // 面板高 ≈ cardW * 1.4 + 112
-      const maxByHeight = (availH - 112) / 1.4
-      setWidth(Math.round(Math.max(50, Math.min(104, maxByHeight))))
-    }
-    compute()
-    window.addEventListener('resize', compute)
-    return () => window.removeEventListener('resize', compute)
-  }, [])
-  return width
-}
-
-function HandsZone() {
-  const display = useGameStore((s) => s.display)
-  const selectedId = useGameStore((s) => s.selectedId)
-  const select = useGameStore((s) => s.select)
-  const roundKey = useGameStore((s) => s.view?.gameId ?? '')
-  const cardW = useCardWidth()
-
-  // 首份快照直显（不经回放泵）时同样补出默认选中；用户显式选中的手牌不会被抢占
-  useEffect(() => {
-    useGameStore.getState().ensureSelection()
-  }, [display?.hands])
-
-  if (!display || display.hands.length === 0) return null
-
-  const selectedIndex = Math.max(0, display.hands.findIndex((h) => h.id === selectedId))
-  const selected = display.hands[selectedIndex]
-  const items: HandNavItem[] = display.hands.map((h, i) => ({
-    id: h.id,
-    label: `第 ${i + 1} 组`,
-    pointsText: h.points > 0 ? `${h.points} 点` : `${h.cards.length} 张`,
-    multiplierText: `×${h.multiplier}`,
-    statusText: h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status),
-    tier: tierOf(h.multiplier),
-    selected: h.id === selectedId,
-    settled: h.settled,
-    outcome: h.result?.outcome,
-  }))
-
-  return (
-    <div className="hand-workbench">
-      <HandNav items={items} onSelect={select} />
-      <HandWorkspace
-        handId={selected.id}
-        tier={tierOf(selected.multiplier)}
-        status={selected.status}
-        settled={selected.settled}
-        busted={selected.busted || selected.status === 'BUST'}
-        special={selected.status === 'FIVE_DRAGON' || selected.status === 'JACK'}
-        outcome={selected.result?.outcome}
-        roundKey={roundKey}
-      >
-        <section className="hands-zone" style={{ ['--card-w' as string]: `${cardW}px` }}>
-          {/* 面板保持挂载、仅隐藏未选中项：切换菜单不重置手牌数据与动画 */}
-          <div className="hands-zone-inner">
-            {display.hands.map((hand, i) => (
-              <HandPanel key={hand.id} hand={hand} index={i} />
-            ))}
-          </div>
-        </section>
-      </HandWorkspace>
-    </div>
-  )
-}
-
 /** 练习模式（单人）：独立游戏内筹码；退出时由服务端结算补充负余额账号。 */
 export default function PracticeApp({ onExit }: { onExit: () => void }) {
   const view = useGameStore((s) => s.view)
+  const display = useGameStore((s) => s.display)
+  const selectedId = useGameStore((s) => s.selectedId)
+  const select = useGameStore((s) => s.select)
   const hit = useGameStore((s) => s.hit)
   const stand = useGameStore((s) => s.stand)
+  const muted = useGameStore((s) => s.muted)
+  const volume = useGameStore((s) => s.volume)
+  const toggleMute = useGameStore((s) => s.toggleMute)
+  const setVolume = useGameStore((s) => s.setVolume)
   const [shaking, setShaking] = useState(false)
   const [exiting, setExiting] = useState(false)
+  /** 竖屏抽屉菜单开合；桌面由 CSS 常驻显示。 */
+  const [drawerOpen, setDrawerOpen] = useState(false)
+  const cardW = useCardWidth()
 
   useGameLoop()
 
@@ -127,6 +60,11 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
       /* 后端未就绪：保留现场，轮询会继续重试 */
     })
   }, [])
+
+  // 首份快照直显（不经回放泵）时同样补出默认选中；用户显式选中的手牌不会被抢占
+  useEffect(() => {
+    useGameStore.getState().ensureSelection()
+  }, [display?.hands])
 
   // 全局环境层：跟随当前选中的手牌（§视觉状态系统）——
   // 切换选中即切换环境；选中已结算手牌展示其最终结果反馈；与其它手牌无关。
@@ -187,6 +125,21 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
     onExit()
   }
 
+  const hands = display?.hands ?? []
+  const selectedIndex = Math.max(0, hands.findIndex((h) => h.id === selectedId))
+  const selected = hands[selectedIndex]
+  const items: HandNavItem[] = hands.map((h, i) => ({
+    id: h.id,
+    label: `第 ${i + 1} 组`,
+    pointsText: h.points > 0 ? `${h.points} 点` : `${h.cards.length} 张`,
+    multiplierText: `×${h.multiplier}`,
+    statusText: h.busted && h.status === 'PLAYING' ? '爆牌 · 可停牌' : (STATUS_TEXT[h.status] ?? h.status),
+    tier: tierOf(h.multiplier),
+    selected: h.id === selectedId,
+    settled: h.settled,
+    outcome: h.result?.outcome,
+  }))
+
   return (
     <div className={`app${shaking ? ' is-shaking' : ''}`}>
       {/* 牌面共享 SVG 资源定义（渐变/滤镜/图案全文档只挂一份） */}
@@ -195,19 +148,82 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
       <TableBackdrop ambient={ambient} seed={view?.gameId ?? 'practice'} />
       <EffectsCanvas />
       <AmbientPressure level={ambient} />
-      <button className="btn-ghost practice-back" disabled={exiting} onClick={() => void exitPractice()}>← 返回大厅</button>
       <div className="table-felt">
-        <TopBar />
-        <div className="dealer-row">
-          <DealerArea />
-          <div className="dealer-side">
-            <Countdown />
-          </div>
-        </div>
-        <HandsZone />
-        <div className="table-bottom">
-          <EventTicker />
-          <ActionBar />
+        <TopBar
+          phase={view?.phase}
+          balance={display?.balance}
+          muted={muted}
+          volume={volume}
+          onToggleMute={toggleMute}
+          onVolumeChange={setVolume}
+        />
+        <button
+          className="ui-drawer-toggle"
+          aria-label={drawerOpen ? '收起菜单' : '展开菜单'}
+          aria-expanded={drawerOpen}
+          onClick={() => setDrawerOpen((v) => !v)}
+        >
+          {drawerOpen ? '✕' : '☰'}
+        </button>
+        {drawerOpen && (
+          <button className="ui-drawer-backdrop" aria-label="收起菜单" onClick={() => setDrawerOpen(false)} />
+        )}
+        <div className="ui-shell">
+          <aside className={`ui-sidebar${drawerOpen ? ' is-open' : ''}`}>
+            <HandNav
+              items={items}
+              onSelect={(id) => { select(id); setDrawerOpen(false) }}
+            />
+            <button className="ui-side-back" disabled={exiting} onClick={() => void exitPractice()}>
+              ← 返回大厅
+            </button>
+          </aside>
+
+          {selected && (
+            <main className="ui-main">
+              <HandWorkspace
+                handId={selected.id}
+                tier={tierOf(selected.multiplier)}
+                status={selected.status}
+                settled={selected.settled}
+                busted={selected.busted || selected.status === 'BUST'}
+                special={selected.status === 'FIVE_DRAGON' || selected.status === 'JACK'}
+                outcome={selected.result?.outcome}
+                roundKey={view?.gameId ?? ''}
+              >
+                <div className="ui-main-inner">
+                  <div className="ui-crumb">游戏<span>/</span>手牌</div>
+
+                  {/* 庄家区：标题（右侧倒计时）+ 庄家手牌，DealerArea 自身注册 'dealer' 特效锚点 */}
+                  <section className="ui-block">
+                    <div className="ui-section-head">
+                      <h2 className="ui-section-title">庄家手牌</h2>
+                      <div className="dealer-side"><Countdown /></div>
+                    </div>
+                    <div className="ui-dealer-row">
+                      <DealerArea />
+                    </div>
+                  </section>
+
+                  <section className="ui-block">
+                    <div className="ui-section-head">
+                      <h1 className="ui-section-title">第 {selectedIndex + 1} 组</h1>
+                    </div>
+                    <div className="hands-zone" style={{ ['--card-w' as string]: `${cardW}px` }}>
+                      {/* 面板保持挂载、仅隐藏未选中项：切换菜单不重置手牌数据与动画 */}
+                      <div className="hands-zone-inner">
+                        {hands.map((hand, i) => (
+                          <HandPanel key={hand.id} hand={hand} index={i} />
+                        ))}
+                      </div>
+                    </div>
+                  </section>
+
+                  <ActionBar />
+                </div>
+              </HandWorkspace>
+            </main>
+          )}
         </div>
         <SettlementBanner />
       </div>

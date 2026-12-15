@@ -342,24 +342,6 @@ button {
 .dealer-area::before { left: 12px; }
 .dealer-area::after { right: 12px; }
 
-.dealer-plate {
-  display: flex;
-  align-items: baseline;
-  gap: 10px;
-}
-
-.dealer-name {
-  font-size: 17px;
-  letter-spacing: 8px;
-  color: var(--gold-bright);
-}
-
-.dealer-rule {
-  font-size: 10px;
-  letter-spacing: 3px;
-  color: var(--text-dim);
-}
-
 .dealer-cards {
   display: flex;
   gap: 10px;
@@ -1236,108 +1218,18 @@ button {
   align-items: stretch;
 }
 
-.event-ticker {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  max-height: 110px;
-  overflow: hidden;
-  justify-content: flex-end;
-  border-left: 2px solid var(--gold-faint);
-  padding-left: 10px;
-}
-
-.ticker-line {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  font-size: 12px;
-  letter-spacing: 0.5px;
-  color: var(--text-dim);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ticker-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: currentColor;
-  opacity: 0.6;
-  flex-shrink: 0;
-}
-
-.ticker-info { color: #6d5c3e; }
-.ticker-good { color: #3e7040; }
-.ticker-bad { color: #99342a; }
-.ticker-neutral { color: #5a646e; }
-.ticker-epic {
-  color: #8a6a1c;
-  text-shadow: 0 0 10px rgba(255, 216, 115, 0.55);
-  font-weight: 700;
-}
-
 .action-bar {
-  border: 1px solid var(--gold-faint);
-  border-radius: 12px;
-  background: var(--panel);
-  box-shadow: inset 0 0 30px rgba(80, 60, 30, 0.16);
-  min-height: 96px;
   display: flex;
+  min-height: 0;
+  margin-top: 8px;
 }
 
 .action-operate {
   flex: 1;
-  display: grid;
-  grid-template-columns: 1fr auto;
-  grid-template-rows: auto auto;
-  gap: 4px 18px;
+  display: flex;
+  justify-content: center;
   padding: 12px 18px;
   align-items: center;
-}
-
-.selected-info {
-  display: flex;
-  align-items: baseline;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.sel-name {
-  color: var(--gold-bright);
-  font-size: 15px;
-  letter-spacing: 2px;
-}
-
-.sel-detail {
-  font-size: 13px;
-  color: var(--text-dim);
-}
-
-.sel-next {
-  color: #8a4426;
-  margin-left: 10px;
-  font-weight: 400;
-}
-
-.sel-busted {
-  color: #a03228;
-  font-weight: 400;
-}
-
-.sel-active {
-  font-size: 12px;
-  color: var(--text-dim);
-  opacity: 0.8;
-}
-
-.action-hint {
-  grid-column: 1 / -1;
-  font-size: 11.5px;
-  color: var(--text-dim);
-  opacity: 0.75;
-  letter-spacing: 1px;
 }
 
 .action-buttons {
@@ -1730,10 +1622,6 @@ button {
     gap: 0;
     padding: 6px 10px 8px;
   }
-  .event-ticker {
-    display: none;
-  }
-
   /* 顶栏：缩小，并让阶段徽章改回正常流（不再绝对居中遮挡筹码） */
   .topbar {
     padding: 6px 10px;
@@ -1779,48 +1667,338 @@ button {
     width: 48px;
   }
 
-  /* 手牌导航改为顶部横向条，工作区仍占满剩余空间 */
-  .hand-workbench {
-    grid-template-columns: 1fr;
-    grid-template-rows: auto minmax(0, 1fr);
-    gap: 6px;
-  }
-  .hand-nav { max-height: 104px; }
-  .hand-nav-list {
-    flex-direction: row;
-    overflow-x: auto;
-    overflow-y: hidden;
-    /* 手牌多时可左右滑动，滑动结束吸附到最近一项 */
-    scroll-snap-type: x proximity;
-    scroll-padding-inline: 30px;
-    overscroll-behavior-x: contain;
-    padding: 6px 30px;
-  }
-  .hand-nav-item {
-    flex: 0 0 116px;
-    scroll-snap-align: start;
-  }
-  /* 滑动条左右箭头：覆盖在菜单两端，到边界自动禁用 */
-  .hand-nav-arrow {
-    position: absolute;
-    top: 50%;
-    z-index: 3;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    width: 24px;
-    height: 40px;
-    padding: 0;
-    transform: translateY(-50%);
-    border: 1px solid var(--gold-dim);
-    border-radius: 6px;
-    background: rgba(255, 250, 235, 0.94);
-    color: #6e5416;
-    font: 22px/1 Georgia, serif;
-    cursor: pointer;
-    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
-  }
-  .hand-nav-arrow:disabled { opacity: 0.32; cursor: default; }
-  .nav-arrow-prev { left: 3px; }
-  .nav-arrow-next { right: 3px; }
 }
+
+/* ==================================================================
+   UI 主题层：白色 + 旧纸张古朴黄
+   本层只覆盖界面骨架与控件外观（顶栏 / 菜单 / 工作区 / 按钮 / 标签 / 表单）。
+   上方所有倍率压迫、卡牌、全局环境、结算纱层、圣剑、粒子等特效规则保持原样，
+   其触发条件与倍率逻辑不受本层影响。
+   ================================================================== */
+:root {
+  --gold: #a8823c;
+  --gold-bright: #8f6e30;
+  --gold-dim: rgba(168, 130, 60, 0.35);
+  --gold-faint: rgba(168, 130, 60, 0.14);
+  --ink: #ffffff;
+  --panel: #ffffff;
+  --panel-border: #e9e2d2;
+  --text: #2b2721;
+  --text-dim: #6e6555;
+  --ui-bg: #ffffff;
+  --ui-surface: #fdfbf6;
+  --ui-subtle: #f6f1e4;
+  --ui-border: #e9e2d2;
+  --ui-border-strong: #dcd2bb;
+  --ui-text: #2b2721;
+  --ui-text-2: #6e6555;
+  --ui-text-3: #9c917e;
+  --ui-accent: #a8823c;
+  --ui-accent-soft: #f6edda;
+  --ui-radius: 6px;
+  --ui-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, Helvetica, Arial, sans-serif;
+}
+
+body {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select { font-family: inherit; }
+
+/* 骨架：去掉绒面织纹与装饰层，靠分隔线和留白划分区域 */
+.table-felt::before { display: none; }
+.panel-ornament { display: none; }
+
+/* ---------- 顶部导航 ---------- */
+.topbar {
+  height: 52px;
+  padding: 0 20px;
+  border-bottom: 1px solid var(--ui-border);
+  background: var(--ui-bg);
+}
+.brand { gap: 9px; }
+.brand-title {
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+  color: var(--ui-text);
+  text-shadow: none;
+}
+.brand-sub { font-size: 10px; letter-spacing: 1px; color: var(--ui-text-3); }
+.brand-medallion {
+  width: 22px; height: 22px;
+  border: 0; border-radius: 5px;
+  background: var(--ui-accent);
+  color: #fff;
+  font-size: 12px;
+  box-shadow: none;
+  text-shadow: none;
+}
+.topbar-center { position: static; transform: none; }
+.phase-badge {
+  display: inline-flex; align-items: center;
+  height: 22px; padding: 0 9px;
+  font-size: 11.5px; letter-spacing: 0;
+  border: 1px solid var(--ui-border); border-radius: 999px;
+  background: var(--ui-surface); color: var(--ui-text-2);
+}
+.phase-badge.phase-operation { background: var(--ui-accent-soft); border-color: #e3d2a8; color: var(--ui-accent); }
+.phase-badge.phase-dealer_turn { background: var(--ui-subtle); border-color: var(--ui-border-strong); color: var(--ui-text-2); }
+.phase-badge.phase-settled { background: var(--ui-surface); border-color: var(--ui-border); color: var(--ui-text-3); }
+.topbar-right { gap: 12px; }
+.balance-chip {
+  height: 28px; padding: 0 10px; gap: 6px;
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+}
+.chip-icon { font-size: 13px; color: var(--ui-accent); }
+.chip-num { font-size: 13px; font-weight: 600; letter-spacing: 0; color: var(--ui-text); }
+.icon-btn {
+  width: 30px; height: 30px;
+  border: 1px solid transparent; border-radius: var(--ui-radius);
+  background: transparent; color: var(--ui-text-2);
+}
+.icon-btn:hover { border-color: var(--ui-border); background: var(--ui-subtle); box-shadow: none; }
+.volume-slider { width: 80px; accent-color: var(--ui-accent); }
+
+/* ---------- 庄家区（内容保留，仅收敛容器外观） ---------- */
+.dealer-row { padding: 12px 20px 4px; gap: 16px; }
+.dealer-area {
+  min-width: 0; max-width: none; width: 100%;
+  padding: 10px 16px;
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+.dealer-area::before, .dealer-area::after { color: transparent; }
+
+/* ---------- 手牌导航 ---------- */
+.hand-workbench { gap: 12px; }
+.hand-nav {
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-surface);
+  box-shadow: none;
+}
+.hand-nav-title {
+  padding: 8px 10px;
+  font-size: 11px; letter-spacing: 0.5px;
+  color: var(--ui-text-3);
+  border-bottom: 1px solid var(--ui-border);
+}
+.hand-nav-item {
+  border: 1px solid transparent;
+  border-left: 2px solid var(--hn-accent, var(--ui-border-strong));
+  border-radius: var(--ui-radius);
+  background: transparent;
+  color: var(--ui-text-2);
+  font-size: 13px;
+}
+.hand-nav-item:hover { background: var(--ui-subtle); }
+.hand-nav-item.is-selected {
+  border-color: transparent;
+  border-left-color: var(--ui-accent);
+  background: var(--ui-accent-soft);
+  color: var(--ui-accent);
+  box-shadow: none;
+  transform: none;
+}
+.hand-nav-item[data-tier='1'] { --hn-accent: #d9c9a3; }
+.hand-nav-item[data-tier='2'] { --hn-accent: #c9b483; }
+.hand-nav-item[data-tier='3'] { --hn-accent: #b55348; }
+.hand-nav-item[data-tier='5'] { --hn-accent: #c79a3c; }
+.hn-label { color: var(--ui-text); }
+.hn-mult { color: var(--ui-accent); }
+.hn-status { color: var(--ui-text-3); }
+
+/* ---------- 内容工作区 ---------- */
+.hand-workspace {
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+}
+.hands-zone { padding: 8px 12px; }
+.hand-panel {
+  padding: 8px 12px;
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  box-shadow: none;
+}
+.hand-header { font-size: 11.5px; color: var(--ui-text-3); }
+.hand-name { letter-spacing: 0; }
+.hand-bet { letter-spacing: 0; }
+.status-ribbon { letter-spacing: 0; box-shadow: none; }
+.points-badge { letter-spacing: 0; }
+.multiplier-badge { letter-spacing: 0; }
+
+/* ---------- 按钮与控件 ---------- */
+.btn, .btn-gold, .btn-ghost, .btn-danger, .btn-again, .btn-start, .btn-hit, .btn-stand {
+  display: inline-flex; flex-direction: row; align-items: center; justify-content: center;
+  height: 32px; gap: 6px;
+  padding: 0 14px;
+  font-size: 13px; font-weight: 500; letter-spacing: 0; text-indent: 0;
+  border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius);
+  background: var(--ui-bg); color: var(--ui-text);
+  box-shadow: none; text-shadow: none;
+  transition: background 0.16s, border-color 0.16s;
+}
+.btn-gold, .btn-hit, .btn-again, .btn-start {
+  border-color: var(--ui-accent);
+  background: var(--ui-accent);
+  color: #fff;
+}
+.btn-gold:hover:not(:disabled), .btn-hit:hover:not(:disabled),
+.btn-again:hover:not(:disabled), .btn-start:hover:not(:disabled) {
+  background: #8f6e30; border-color: #8f6e30;
+  box-shadow: none; transform: none;
+}
+.btn:hover:not(:disabled) { box-shadow: none; transform: none; }
+.btn-ghost:hover:not(:disabled), .btn-stand:hover:not(:disabled),
+.btn-danger:hover:not(:disabled) { background: var(--ui-subtle); }
+.btn:active:not(:disabled) { transform: none; }
+.btn:disabled { opacity: 0.4; filter: none; }
+.btn-sub { font-size: 11px; letter-spacing: 0; color: inherit; }
+.chip-opt {
+  height: 30px; padding: 0 12px;
+  border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius);
+  background: var(--ui-bg); color: var(--ui-text-2);
+  font-size: 13px;
+}
+.online-input, input[type='text'], input[type='password'], select {
+  height: 32px; padding: 0 10px;
+  border: 1px solid var(--ui-border-strong); border-radius: var(--ui-radius);
+  background: var(--ui-bg); color: var(--ui-text);
+  font-size: 13px;
+}
+
+/* ---------- 底部操作区与事件记录 ---------- */
+.table-bottom { grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 12px 20px; }
+.action-bar { min-height: 0; }
+.prompt-line { letter-spacing: 0; color: var(--ui-text-2); }
+.points-pill, .chip, .status-pill, .outcome-tag {
+  border-radius: var(--ui-radius);
+  letter-spacing: 0;
+}
+
+/* ---------- 开局面板 / 结算横幅 ---------- */
+.start-panel {
+  padding: 28px 32px;
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  box-shadow: none;
+}
+.start-title { font-size: 24px; letter-spacing: 0; text-indent: 0; color: var(--ui-text); text-shadow: none; }
+.start-sub, .start-desc { letter-spacing: 0; color: var(--ui-text-2); }
+.start-field label { letter-spacing: 0; }
+.start-econ { letter-spacing: 0; color: var(--ui-text-2); }
+.btn-start { width: 100%; margin-top: 20px; font-size: 13px; }
+.settle-title { letter-spacing: 0; text-shadow: none; }
+.settle-amount { letter-spacing: 0; }
+.settle-total { letter-spacing: 0; text-shadow: none; }
+.settle-total.is-win { color: #4a7a58; text-shadow: none; }
+.settle-total.is-lose { color: #b55348; }
+.countdown-num { letter-spacing: 0; }
+.selection-ring { border-radius: var(--ui-radius); border-color: var(--ui-accent); box-shadow: none; }
+
+/* ---------- 滚动条 ---------- */
+.hands-zone::-webkit-scrollbar-thumb { background: var(--ui-border-strong); }
+.hands-zone::-webkit-scrollbar-track { background: transparent; }
+.hand-nav-arrow {
+  border-color: var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-surface); color: var(--ui-text-2);
+  font: 18px/1 var(--ui-font);
+  box-shadow: none;
+}
+
+/* ---------- 管理系统式布局：顶栏 / 左侧菜单 / 中央工作区 ---------- */
+.ui-shell { display: flex; height: calc(100% - 52px); min-height: 0; }
+.ui-sidebar {
+  width: 236px; flex: none;
+  display: flex; flex-direction: column;
+  padding: 16px 10px;
+  border-right: 1px solid var(--ui-border);
+  background: var(--ui-surface);
+  overflow-y: auto;
+}
+/* 抽屉开关与遮罩：桌面隐藏，窄屏启用 */
+.ui-drawer-toggle, .ui-drawer-backdrop { display: none; }
+
+/* 桌面侧栏：手牌菜单占据整个左侧高度 */
+.ui-sidebar > .hand-nav { flex: 1; min-height: 0; }
+.ui-side-back {
+  margin-top: auto; padding: 8px; text-align: left;
+  font-size: 12.5px; color: var(--ui-text-2);
+  border-radius: var(--ui-radius);
+}
+.ui-side-back:hover { background: var(--ui-subtle); color: var(--ui-text); }
+.ui-main { flex: 1; min-width: 0; display: flex; padding: 16px; }
+.ui-main .hand-workspace { flex: 1; min-width: 0; }
+.hand-workspace-content { align-items: stretch; justify-content: flex-start; overflow-y: auto; }
+.ui-main-inner { width: 100%; max-width: 980px; padding: 24px 32px 40px; }
+
+.ui-crumb { font-size: 12px; color: var(--ui-text-3); margin-bottom: 12px; }
+.ui-crumb span { margin: 0 6px; }
+.ui-block + .ui-block { margin-top: 24px; }
+.ui-section-head {
+  display: flex; align-items: center; justify-content: space-between;
+  gap: 12px; min-height: 32px; margin-bottom: 10px;
+}
+.ui-section-title { font-size: 16px; font-weight: 600; letter-spacing: -0.2px; color: var(--ui-text); }
+.ui-section-meta { margin-left: 8px; font-size: 12px; font-weight: 400; color: var(--ui-text-3); }
+.ui-dealer-row { display: flex; align-items: flex-start; gap: 16px; }
+.ui-dealer-row .dealer-area { flex: 1; }
+.ui-main-inner .hands-zone { padding: 0; }
+.ui-main-inner .action-bar { margin-top: 20px; }
+
+@media (max-width: 640px) {
+  .ui-shell { display: block; height: auto; }
+  .topbar { padding: 0 10px 0 48px; gap: 8px; }
+  .brand-title { font-size: 12px; letter-spacing: 0; white-space: nowrap; }
+  .brand-sub { display: none; }
+  .phase-badge { padding: 0 6px; font-size: 11px; white-space: nowrap; }
+  .topbar-right { gap: 6px; }
+  .balance-chip { padding: 0 6px; }
+  .volume-slider { width: 44px; }
+  .ui-drawer-toggle {
+    position: absolute; top: 10px; left: 12px; z-index: 60;
+    display: grid; place-items: center;
+    width: 30px; height: 30px;
+    border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+    background: var(--ui-bg); color: var(--ui-text-2);
+    font-size: 15px;
+  }
+  .ui-drawer-backdrop {
+    position: fixed; inset: 52px 0 0; z-index: 48;
+    display: block; border: 0; background: rgba(43, 39, 33, 0.32);
+  }
+  .ui-sidebar {
+    position: fixed; top: 52px; left: 0; bottom: 0; z-index: 50;
+    width: min(280px, 82vw);
+    border-right: 1px solid var(--ui-border); border-bottom: 0;
+    padding: 14px 12px;
+    box-shadow: 6px 0 24px rgba(43, 39, 33, 0.12);
+    transform: translateX(-100%);
+    transition: transform 0.2s ease;
+  }
+  .ui-sidebar.is-open { transform: translateX(0); }
+  .ui-sidebar { overflow: hidden; }
+  .ui-side-back { margin-top: auto; }
+  .ui-sidebar > .hand-nav + .ui-side-back { margin-top: 12px; }
+  .ui-main { padding: 8px; }
+  /* 抽屉菜单：手牌占满侧栏剩余高度，列表内部纵向滚动，返回大厅固定在底部 */
+  .hand-nav-list {
+    flex-direction: column;
+    overflow-x: hidden;
+    overflow-y: auto;
+    padding: 6px;
+    scroll-snap-type: none;
+  }
+  .hand-nav-item { flex: 0 0 auto; scroll-snap-align: none; }
+  .hand-nav-arrow { display: none !important; }
+  .ui-main-inner { padding: 16px 12px 32px; }
+  .ui-section-title { font-size: 15px; }
+  .ui-block + .ui-block { margin-top: 18px; }
+  .ui-dealer-row { flex-wrap: wrap; }
+}
+

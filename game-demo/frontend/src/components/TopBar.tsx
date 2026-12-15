@@ -1,19 +1,22 @@
-import { useGameStore } from '../game/store'
-
 const PHASE_LABELS: Record<string, string> = {
   OPERATION: '玩家操作',
   DEALER_TURN: '庄家回合',
   SETTLED: '结算',
 }
 
-export default function TopBar() {
-  const view = useGameStore((s) => s.view)
-  const balance = useGameStore((s) => s.display?.balance)
-  const muted = useGameStore((s) => s.muted)
-  const volume = useGameStore((s) => s.volume)
-  const toggleMute = useGameStore((s) => s.toggleMute)
-  const setVolume = useGameStore((s) => s.setVolume)
+interface TopBarProps {
+  phase?: string
+  balance?: number
+  muted: boolean
+  volume: number
+  onToggleMute: () => void
+  onVolumeChange: (v: number) => void
+}
 
+/** 全局顶栏：品牌 / 阶段状态 / 筹码 / 音量控制，单人与联机共用。 */
+export default function TopBar({
+  phase, balance, muted, volume, onToggleMute, onVolumeChange,
+}: TopBarProps) {
   return (
     <header className="topbar">
       <div className="brand">
@@ -23,9 +26,9 @@ export default function TopBar() {
         </div>
       </div>
       <div className="topbar-center">
-        {view && (
-          <span className={`phase-badge phase-${view.phase.toLowerCase()}`}>
-            {PHASE_LABELS[view.phase] ?? view.phase}
+        {phase && (
+          <span className={`phase-badge phase-${phase.toLowerCase()}`}>
+            {PHASE_LABELS[phase] ?? phase}
           </span>
         )}
       </div>
@@ -39,7 +42,7 @@ export default function TopBar() {
         <div className="sound-ctl">
           <button
             className={`icon-btn${muted ? ' is-muted' : ''}`}
-            onClick={toggleMute}
+            onClick={onToggleMute}
             title={muted ? '开启声音' : '静音'}
           >
             ♪
@@ -50,7 +53,7 @@ export default function TopBar() {
             max={1}
             step={0.05}
             value={volume}
-            onChange={(e) => setVolume(Number(e.target.value))}
+            onChange={(e) => onVolumeChange(Number(e.target.value))}
             className="volume-slider"
             title="音量"
           />

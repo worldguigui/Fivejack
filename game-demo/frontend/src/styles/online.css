@@ -301,45 +301,15 @@ body.body-scroll {
 .own-zone .hand-workbench { grid-template-columns: 190px minmax(0, 1fr); }
 .own-zone .hand-workspace { background: rgba(248, 241, 222, 0.6); }
 .own-zone .hand-workspace-content { align-items: center; justify-content: center; }
-.own-hands { display: flex; gap: 14px; flex-wrap: wrap; width: 100%; }
-.own-hand {
-  position: relative;
-  min-width: 0;
-  border: 1px solid rgba(110, 86, 46, 0.4);
-  border-radius: 10px;
-  padding: 10px;
-  background: rgba(250, 244, 226, 0.72);
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.own-hand.active { border-color: #8a6a1c; box-shadow: 0 0 10px rgba(201, 164, 92, 0.35); }
-/* 局部危险装饰/结算纱层/Jack 圣剑/结算印章垫底或自定位，内容在其上（与单机 hand-panel 的分层规则一致） */
-.own-hand > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
-.own-hand .cards { display: flex; flex-wrap: wrap; gap: 4px; --mc-w: 56px; }
-.own-hand .hand-meta { display: flex; gap: 8px; align-items: center; font-size: 13px; color: #7d6c4f; }
-.own-hand .hand-actions { display: flex; gap: 8px; }
-/* 结算印章（联机 own-hand）：面板中央盖印——own-hand 面板较矮，
-   沿用相对流内偏移会把印章推出面板外，改为绝对居中（inset+margin 居中，
-   不占用 transform，framer 盖章旋转动画照常）；印章位于面板上层 */
-.own-hand .result-stamp {
-  position: absolute;
-  inset: 0;
-  margin: auto;
-  width: max-content;
-  height: max-content;
-  z-index: 2;
-}
+/* 自己手牌：与单人模式共用 HandCardPanel 版式，手牌居中、操作按钮在面板下方 */
+.own-hands { display: flex; justify-content: center; align-items: flex-start; gap: 14px; width: 100%; }
+.own-hand-slot { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.own-hand-slot[hidden] { display: none !important; }
+.own-hand-actions { display: flex; justify-content: center; gap: 14px; margin-top: 4px; }
 
 /* ---- 选中手牌（§视觉状态系统：全局环境跟随选中的那组手牌） ----
    单机与联机共用语义：点击任意手牌即选中；选中框为金色高亮环，
    只表达"环境数据源"，不改变手牌的可操作性（操作按钮仍按游戏状态渲染）。 */
-.own-hand.own-selectable { cursor: pointer; }
-.own-hand.own-selectable:hover { border-color: var(--gold-dim, #c9a45c); }
-.own-hand.is-selected {
-  border-color: #c9a45c;
-  box-shadow: 0 0 0 2px rgba(201, 164, 92, 0.55), 0 0 18px rgba(201, 164, 92, 0.35);
-}
 .opp-hand.opp-selectable { cursor: pointer; }
 .opp-hand.opp-selectable:hover .pts { color: #4a3a26; }
 .opp-hand.is-selected {
@@ -387,30 +357,10 @@ body.body-scroll {
 .mini-card { display: inline-block; }
 .mini-card.card-wrap { width: var(--mc-w, 52px); }
 
-/* 练习模式返回按钮（浮在右上角）；须高于内容承载层（.table-felt z-45）保证可点击 */
-.practice-back {
-  position: absolute;
-  top: 58px;
-  right: 16px;
-  z-index: 50;
-}
-
 /* ------------------------------------------------------------------
    倍率压迫（联机，§14.2）：复用全局 pressure-N 变量，仅作用于本组区域；
    12x（tier 5）为五小龙专属金色气氛；对手手牌按公开张数给危险光晕（不区分爆/五龙）。
    ------------------------------------------------------------------ */
-.own-hand { position: relative; }
-.own-hand .pressure-vignette {
-  inset: -16px;
-  border-radius: 16px;
-  z-index: 0;
-}
-.own-hand > *:not(.hand-omen):not(.settle-veil):not(.pressure-vignette):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
-.own-hand.pressure-3 { box-shadow: 0 0 14px rgba(88, 16, 14, 0.35); }
-.own-hand.pressure-5 {
-  box-shadow: 0 0 18px rgba(255, 176, 46, 0.55);
-  border-color: rgba(255, 176, 46, 0.6);
-}
 
 /* 对手手牌：公开张数推导的危险光晕（tier 0~3）；已结算后恢复中性 */
 .opp-hand { transition: box-shadow 0.5s, border-color 0.5s; border-radius: 8px; }
@@ -419,19 +369,6 @@ body.body-scroll {
 .opp-hand.opp-pressure-3 { box-shadow: 0 0 12px rgba(212, 53, 42, 0.55); }
 .opp-hand.opp-settled { box-shadow: none; }
 
-/* 倍率徽章变化动画：数值即 key，倍率提升时弹跳强调（§14.2 明显反馈） */
-@keyframes mult-pop {
-  0% { transform: scale(1.7); color: #ffd873; text-shadow: 0 0 12px rgba(255, 216, 115, 0.9); }
-  100% { transform: scale(1); }
-}
-.multiplier-badge.compact {
-  padding: 1px 8px;
-  font-size: 13px;
-  animation: mult-pop 0.5s ease-out;
-}
-/* 爆牌但未比点：明确的暗色压抑牌面（不显示结算金额、不播失败动画） */
-.own-hand.is-bust .card-svg { filter: grayscale(0.5) brightness(0.6) drop-shadow(0 4px 10px rgba(0,0,0,.6)); }
-.own-hand.is-bust { border-color: rgba(90, 20, 24, 0.7); }
 
 /* ============================================================
    手机竖屏适配（断点 640px）——参考单机模式，仅做尺寸收紧
@@ -454,17 +391,12 @@ body.body-scroll {
     --mc-w: 40px;
   }
 
-  /* 自己手牌区：牌缩小、面板紧凑 */
+  /* 自己手牌区：面板紧凑（版式与单人移动端一致，卡宽由 useCardWidth 自适应） */
   .own-zone {
     padding: 10px 12px;
   }
-  .own-hand {
-    padding: 8px;
-    gap: 6px;
-  }
-  .own-hand .cards {
-    --mc-w: 44px;
-  }
+  .own-hand-slot { gap: 14px; }
+  .own-hand-actions { gap: 8px; }
   /* 窄屏与练习模式一致：菜单横向置顶，内容工作区在下方 */
   .own-zone .hand-workbench { grid-template-columns: 1fr; }
 
@@ -483,24 +415,84 @@ body.body-scroll {
     font-size: 13px;
   }
 
-  /* 顶栏（game-header）：缩小字号、允许换行、收紧间距，避免窄屏溢出 */
-  .game-header {
-    flex-wrap: wrap;
-    gap: 6px;
-    font-size: 12px;
-  }
-  .game-header .chip {
-    padding: 2px 8px;
-    font-size: 11px;
-    margin-right: 6px;
-  }
-  .phase-tag {
-    font-size: 10px;
-    padding: 2px 8px;
-    margin-right: 6px;
-  }
-  .btn-danger {
-    padding: 6px 10px;
-    font-size: 12px;
-  }
+  .phase-tag { font-size: 10px; padding: 2px 8px; margin-right: 6px; }
 }
+
+/* ==================================================================
+   UI 主题层（与 global.css 同一套 Token）：白色 + 旧纸张古朴黄
+   只统一联机页面的界面骨架与控件；倍率压迫 / 危险装饰 / 结算纱层 /
+   圣剑等特效规则在上方保持原样。
+   ================================================================== */
+.online-shell {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+}
+.online-shell.has-backdrop { background: none; }
+.online-top, .game-header, .login-hint, .dealer-info, .opp-hand .pts,
+.seat-card .meta, .online-panel h3 { color: var(--ui-text-2); }
+.online-top .who strong { color: var(--ui-text); }
+
+.online-panel, .seat-card, .opp-card, .own-zone, .dealer-zone, .login-panel {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  box-shadow: none;
+}
+.online-panel h3, .opp-card .opp-name { letter-spacing: 0; color: var(--ui-text); }
+.chip, .phase-tag, .points-pill, .role-tag, .outcome-tag {
+  border-radius: var(--ui-radius);
+  letter-spacing: 0;
+}
+.chip { border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-text-2); }
+.chip.on { background: var(--ui-accent-soft); border-color: #e3d2a8; color: var(--ui-accent); }
+.phase-tag { border: 1px solid var(--ui-border); color: var(--ui-accent); }
+.points-pill { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.seat-card .role-tag { background: var(--ui-subtle); color: var(--ui-text-2); }
+.seat-card .role-tag.dealer { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.online-input:focus { border-color: var(--ui-accent); }
+.chip-opt.on { background: var(--ui-accent-soft); border-color: var(--ui-accent); color: var(--ui-accent); }
+
+.btn-gold, .btn-danger, .btn-ghost {
+  height: 32px; padding: 0 14px;
+  font-size: 13px; font-weight: 500; letter-spacing: 0;
+  border-radius: var(--ui-radius);
+  box-shadow: none; text-shadow: none;
+}
+.btn-gold { background: var(--ui-accent); border: 1px solid var(--ui-accent); color: #fff; }
+.btn-gold:hover:not(:disabled) { background: #8f6e30; }
+.btn-ghost { background: var(--ui-bg); border: 1px solid var(--ui-border-strong); color: var(--ui-text); }
+.btn-ghost:hover:not(:disabled) { background: var(--ui-subtle); }
+.btn-danger { background: var(--ui-bg); border: 1px solid #e3c3bd; color: #b55348; }
+.btn-danger:hover:not(:disabled) { background: #fbf3f1; }
+
+.login-error, .pvp-blocked-hint { color: #b55348; }
+.notice-toast {
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-bg); color: var(--ui-text);
+  box-shadow: 0 2px 8px rgba(40, 32, 16, 0.08);
+}
+.opp-hand { border-radius: var(--ui-radius); }
+.opp-hand.opp-selectable { cursor: pointer; }
+.opp-hand.is-selected { outline: 2px solid rgba(168, 130, 60, 0.4); outline-offset: 2px; }
+.own-zone .hand-workspace { background: var(--ui-bg); }
+
+/* 对局页：与单人模式共用顶栏 / 侧栏 / 工作区结构 */
+.online-shell.has-backdrop { padding: 0; align-items: stretch; }
+.game-shell { width: 100%; max-width: none; gap: 0; }
+.ui-side-viewer { padding: 8px; font-size: 12px; color: var(--ui-text-3); }
+.dealer-zone { width: 100%; margin: 0; }
+.ui-main-inner .opps { margin: 24px 0 0; }
+.ui-main-inner .own-hands { gap: 14px; }
+.ui-main-inner .dealer-side .countdown-bar { width: 160px; }
+.ui-main-inner .settle-summary { margin-top: 4px; }
+.dealer-actions { margin-left: auto; display: flex; gap: 8px; }
+
+@media (max-width: 640px) {
+  .online-shell.has-backdrop { padding: 0; }
+  .ui-main-inner .opps { margin-top: 18px; }
+  .ui-main-inner .dealer-side .countdown-bar { width: 100px; }
+  .dealer-actions { margin-left: 0; flex-wrap: wrap; }
+}
+

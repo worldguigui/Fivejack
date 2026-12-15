@@ -56,10 +56,6 @@ export default function DealerArea() {
       {dealer.status === 'FIVE_DRAGON' && <HandOmen tier={5} />}
       {/* 庄家 Jack 亮银圣剑：玩家视角在正式明牌事件后出现（暗牌阶段不可见，§可见性表） */}
       {showJackSword && <JackSword roundKey={roundKey} />}
-      <div className="dealer-plate">
-        <span className="dealer-name">庄 家</span>
-        <span className="dealer-rule">DEALER</span>
-      </div>
       <div className="dealer-cards">
         {dealer.cards.map((card, i) => (
           <PlayingCard

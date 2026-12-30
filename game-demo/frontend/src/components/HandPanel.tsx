@@ -60,7 +60,6 @@ interface HandCardPanelProps {
   operable: boolean
   hidden?: boolean
   onClick?: () => void
-  anchorRef?: (el: HTMLElement | null) => void
   stampWithAmount?: boolean
   stampWithNote?: boolean
 }
@@ -70,7 +69,7 @@ interface HandCardPanelProps {
  * （组头 / 倍率与点数 / 扇形牌面 / 状态条 / 结算印章），保证两端观感一致。
  */
 export function HandCardPanel({
-  hand, index, selected, operable, hidden = false, onClick, anchorRef,
+  hand, index, selected, operable, hidden = false, onClick,
   stampWithAmount = true, stampWithNote = false,
 }: HandCardPanelProps) {
   const tier = tierOf(hand.multiplier ?? 0)
@@ -85,7 +84,6 @@ export function HandCardPanel({
       layout
       hidden={hidden}
       onClick={onClick}
-      ref={anchorRef}
       className={[
         'hand-panel',
         `pressure-${tier}`,

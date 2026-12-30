@@ -1,0 +1,335 @@
+{
+  "label": "p0-fixes",
+  "app": "http://localhost:5173",
+  "handCount": 14,
+  "startedAt": "2026-12-07T10:17:11.938Z",
+  "scenarios": {
+    "S2-deal-burst": {
+      "wallMs": 34018,
+      "metrics": {
+        "JSEventListeners": 220,
+        "Nodes": 1850,
+        "LayoutCount": 258,
+        "RecalcStyleCount": 2084,
+        "LayoutDuration": 0.06,
+        "RecalcStyleDuration": 2.42,
+        "ScriptDuration": 0.97,
+        "TaskDuration": 7.63,
+        "JSHeapUsedSize": 8380784,
+        "JSHeapTotalSize": 16654336
+      },
+      "fps": 56.6,
+      "reactCommits": 229,
+      "longTasks": {
+        "count": 2,
+        "ms": 293
+      },
+      "probeEnd": {
+        "audioCtx": 2,
+        "srcCreated": 58,
+        "srcStarted": 58,
+        "wsCreated": 1,
+        "frames": 1967,
+        "reactCommits": 229,
+        "longTasks": 2,
+        "longTaskMs": 293,
+        "canvases": 1
+      },
+      "probeStart": {
+        "audioCtx": 0,
+        "srcCreated": 0,
+        "srcStarted": 0,
+        "wsCreated": 1,
+        "frames": 41,
+        "reactCommits": 0,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "canvases": 1
+      }
+    },
+    "S1-steady-operation": {
+      "windowMs": 15000,
+      "metrics": {
+        "JSEventListeners": -2,
+        "Nodes": -20,
+        "LayoutCount": 15,
+        "RecalcStyleCount": 900,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0.1,
+        "ScriptDuration": 0.03,
+        "TaskDuration": 0.74,
+        "JSHeapUsedSize": -6311364,
+        "JSHeapTotalSize": -12320768
+      },
+      "endAbsolute": {
+        "JSEventListeners": 606,
+        "Nodes": 2199,
+        "LayoutCount": 281,
+        "RecalcStyleCount": 3088,
+        "LayoutDuration": 0.073507,
+        "RecalcStyleDuration": 2.582796,
+        "ScriptDuration": 1.044679,
+        "TaskDuration": 8.651673,
+        "JSHeapUsedSize": 10314516,
+        "JSHeapTotalSize": 15413248
+      },
+      "fps": 60.1,
+      "reactCommits": 75,
+      "probeStart": {
+        "audioCtx": 2,
+        "srcCreated": 58,
+        "srcStarted": 58,
+        "wsCreated": 1,
+        "frames": 2028,
+        "reactCommits": 0,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "canvases": 1
+      },
+      "probeEnd": {
+        "audioCtx": 2,
+        "srcCreated": 58,
+        "srcStarted": 58,
+        "wsCreated": 1,
+        "frames": 2928,
+        "reactCommits": 75,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "canvases": 1
+      },
+      "longTasks": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "S4-settle-idle": {
+      "windowMs": 12000,
+      "metrics": {
+        "JSEventListeners": -3,
+        "Nodes": -3,
+        "LayoutCount": 0,
+        "RecalcStyleCount": 720,
+        "LayoutDuration": 0,
+        "RecalcStyleDuration": 0.09,
+        "ScriptDuration": 0.02,
+        "TaskDuration": 0.35,
+        "JSHeapUsedSize": -604400,
+        "JSHeapTotalSize": -25952256
+      },
+      "endAbsolute": {
+        "JSEventListeners": 603,
+        "Nodes": 2397,
+        "LayoutCount": 638,
+        "RecalcStyleCount": 7781,
+        "LayoutDuration": 0.170535,
+        "RecalcStyleDuration": 3.611763,
+        "ScriptDuration": 1.858034,
+        "TaskDuration": 30.078501,
+        "JSHeapUsedSize": 11984008,
+        "JSHeapTotalSize": 13053952
+      },
+      "fps": 60,
+      "reactCommits": 0,
+      "probeStart": {
+        "audioCtx": 2,
+        "srcCreated": 94,
+        "srcStarted": 94,
+        "wsCreated": 1,
+        "frames": 6670,
+        "reactCommits": 0,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "canvases": 1
+      },
+      "probeEnd": {
+        "audioCtx": 2,
+        "srcCreated": 94,
+        "srcStarted": 94,
+        "wsCreated": 1,
+        "frames": 7391,
+        "reactCommits": 0,
+        "longTasks": 0,
+        "longTaskMs": 0,
+        "canvases": 1
+      },
+      "longTasks": {
+        "count": 0,
+        "ms": 0
+      }
+    },
+    "S3-enter-exit": {
+      "cycles": [
+        {
+          "cycle": 1,
+          "heapUsed": 12050232,
+          "nodes": 1158,
+          "listeners": 408,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 19,
+            "srcStarted": 19,
+            "wsCreated": 1,
+            "frames": 755,
+            "reactCommits": 87,
+            "longTasks": 1,
+            "longTaskMs": 59,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 2,
+          "heapUsed": 17532120,
+          "nodes": 1142,
+          "listeners": 411,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 20,
+            "srcStarted": 20,
+            "wsCreated": 1,
+            "frames": 892,
+            "reactCommits": 105,
+            "longTasks": 1,
+            "longTaskMs": 60,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 3,
+          "heapUsed": 14413080,
+          "nodes": 1118,
+          "listeners": 406,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 19,
+            "srcStarted": 19,
+            "wsCreated": 1,
+            "frames": 749,
+            "reactCommits": 87,
+            "longTasks": 1,
+            "longTaskMs": 52,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 4,
+          "heapUsed": 14298152,
+          "nodes": 1142,
+          "listeners": 407,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 20,
+            "srcStarted": 20,
+            "wsCreated": 1,
+            "frames": 889,
+            "reactCommits": 105,
+            "longTasks": 1,
+            "longTaskMs": 52,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 5,
+          "heapUsed": 11956084,
+          "nodes": 379,
+          "listeners": 237,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 19,
+            "srcStarted": 19,
+            "wsCreated": 1,
+            "frames": 757,
+            "reactCommits": 87,
+            "longTasks": 1,
+            "longTaskMs": 60,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 6,
+          "heapUsed": 17378496,
+          "nodes": 1132,
+          "listeners": 410,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 20,
+            "srcStarted": 20,
+            "wsCreated": 1,
+            "frames": 890,
+            "reactCommits": 105,
+            "longTasks": 1,
+            "longTaskMs": 62,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 7,
+          "heapUsed": 16490528,
+          "nodes": 1121,
+          "listeners": 407,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 19,
+            "srcStarted": 19,
+            "wsCreated": 1,
+            "frames": 754,
+            "reactCommits": 87,
+            "longTasks": 1,
+            "longTaskMs": 57,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 8,
+          "heapUsed": 20748256,
+          "nodes": 1147,
+          "listeners": 409,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 19,
+            "srcStarted": 19,
+            "wsCreated": 1,
+            "frames": 756,
+            "reactCommits": 87,
+            "longTasks": 1,
+            "longTaskMs": 59,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 9,
+          "heapUsed": 18568548,
+          "nodes": 1136,
+          "listeners": 409,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 19,
+            "srcStarted": 19,
+            "wsCreated": 1,
+            "frames": 755,
+            "reactCommits": 87,
+            "longTasks": 1,
+            "longTaskMs": 51,
+            "canvases": 0
+          }
+        },
+        {
+          "cycle": 10,
+          "heapUsed": 19717336,
+          "nodes": 1142,
+          "listeners": 408,
+          "probe": {
+            "audioCtx": 2,
+            "srcCreated": 20,
+            "srcStarted": 20,
+            "wsCreated": 1,
+            "frames": 895,
+            "reactCommits": 104,
+            "longTasks": 1,
+            "longTaskMs": 53,
+            "canvases": 0
+          }
+        }
+      ]
+    }
+  }
+}

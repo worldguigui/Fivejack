@@ -430,6 +430,33 @@ body.body-scroll {
   background: var(--ui-bg);
 }
 .online-shell.has-backdrop { background: none; }
+
+/* 登录 / 大厅 / 房间（非对局页）：
+   在 1.0.5 纯白与 1.0.2 纸张黄之间取中，避免页面过白：
+   - 页面底色   = avg(#ffffff, #d8ceb4)            = #ece6da
+   - 面板/控件  = avg(#ffffff, 1.0.2 面板混合色 #ebe3cd) = #f5f1e6
+   - 输入/表面  = avg(#ffffff, 1.0.2 面板纸色 #f8f1de)   = #fbf8ef
+   对局页（.has-backdrop）不在这里覆盖页面底色（由 TableBackdrop 提供），
+   但其顶栏 / 工作区 / 面板控件使用 global.css :root 中同一套中间色 Token。 */
+.online-shell:not(.has-backdrop) {
+  --ui-bg: #f5f1e6;
+  --ui-surface: #fbf8ef;
+  --ui-subtle: #e7e0cc;
+  --ui-border: #ded2b7;
+  --ui-border-strong: #d1c3a1;
+  --ui-accent-soft: #eadfc4;
+  background: #ece6da;
+  color: var(--ui-text);
+}
+.online-shell:not(.has-backdrop) .login-tabs button {
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text-2);
+}
+.online-shell:not(.has-backdrop) .login-tabs button.on {
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
 .online-top, .game-header, .login-hint, .dealer-info, .opp-hand .pts,
 .seat-card .meta, .online-panel h3 { color: var(--ui-text-2); }
 .online-top .who strong { color: var(--ui-text); }

@@ -10,6 +10,7 @@ import { HandOmen } from '../components/pressure/HandOmen'
 import { JackSword } from '../components/jack/JackSword'
 import { HandNav, type HandNavItem } from '../components/HandNav'
 import { HandWorkspace } from '../components/HandWorkspace'
+import { HandEffectStage } from '../components/HandEffectStage'
 import { HandCardPanel } from '../components/HandPanel'
 import { useCardWidth } from '../hooks/useCardWidth'
 import SettleStamp from '../components/SettleStamp'
@@ -112,6 +113,8 @@ function OppCard({
             viewerIsOwner: false,
             settled: h.settled,
           })
+          // 庄家视角下被选中的手牌由手牌特效舞台统一呈现，本卡片不再重复叠特效/注册锚点
+          const activeSelected = selectedId === h.id && !!onSelect
           return (
             <div
               key={h.id}
@@ -124,11 +127,11 @@ function OppCard({
                 selectedId === h.id ? 'is-selected' : '',
               ].filter(Boolean).join(' ')}
               onClick={onSelect ? () => { AudioManager.play('click'); onSelect(h.id) } : undefined}
-              ref={(el) => registerAnchor(h.id, el)}
+              ref={activeSelected ? undefined : (el) => registerAnchor(h.id, el)}
             >
               {/* 常驻手牌特效（不选中也显示）：血丝/眼睛/荆棘/金色仪式随该组层级渐显 */}
-              <HandOmen tier={tier} />
-              {showJackSword && <JackSword roundKey={roundKey} />}
+              {!activeSelected && <HandOmen tier={tier} />}
+              {!activeSelected && showJackSword && <JackSword roundKey={roundKey} />}
               {/* 牌面行作为印章的定位基准（面板会被拉伸变宽，对面板居中会悬在空白处） */}
               <div className="opp-cards">
                 <Cards cards={h.cards} w={30} />
@@ -305,17 +308,9 @@ export default function OnlineGameScreen() {
             <button className="ui-side-back" onClick={leaveRoom}>← 返回大厅</button>
           </aside>
           <main className="ui-main">
-            <HandWorkspace
-              handId={ownSelected?.id ?? selectedHandId ?? 'dealer'}
-              tier={ownSelected ? tierOf(ownSelected.multiplier ?? 0) : selected.tier}
-              status={ownSelected?.status ?? ''}
-              settled={ownSelected?.settled ?? false}
-              busted={ownSelected?.busted === true || ownSelected?.status === 'BUST'}
-              special={ownSelected?.status === 'FIVE_DRAGON' || ownSelected?.status === 'JACK'}
-              outcome={ownSelected?.result?.outcome}
-              roundKey={game.gameId}
-            >
-              <div className="ui-main-inner">
+            <HandWorkspace>
+              {/* 庄家手牌展示区：位于特效舞台之外，不受手牌特效影响 */}
+              <div className="ui-main-inner ui-main-top">
                 <div className="ui-crumb">对局<span>/</span>手牌</div>
 
                 {/* 庄家区：标题（右侧倒计时）+ 庄家手牌，锚点与特效判定保持不变 */}
@@ -368,114 +363,128 @@ export default function OnlineGameScreen() {
                     )}
                   </div>
                 </section>
-
-                {/* 自己的手牌：标题 + 手牌，面板保持挂载、仅隐藏未选中项 */}
-                {!isHouseViewer && ownSelected && (
-                  <section className="ui-block">
-                    <div className="ui-section-head">
-                      <h1 className="ui-section-title">第 {ownHands.indexOf(ownSelected) + 1} 组</h1>
-                    </div>
-                    <div className="own-hands" style={{ ['--card-w' as string]: `${cardW}px` }}>
-                      {ownHands.map((h, i) => {
-                        const operable = h.status === 'PLAYING' && phase === 'OPERATION'
-                        return (
-                          <div key={h.id} hidden={selectedHandId !== h.id} className="own-hand-slot">
-                            <HandCardPanel
-                              hand={{
-                                id: h.id,
-                                cards: h.cards,
-                                points: h.visiblePoints,
-                                multiplier: h.multiplier,
-                                status: h.status,
-                                busted: h.busted,
-                                result: h.result,
-                              }}
-                              index={i}
-                              selected={selectedHandId === h.id}
-                              operable={operable}
-                              onClick={() => { AudioManager.play('click'); selectHand(h.id) }}
-                              anchorRef={(el) => registerAnchor(h.id, el)}
-                              stampWithAmount={false}
-                            />
-                            {operable && (
-                              <div className="own-hand-actions">
-                                <button
-                                  className="btn btn-hit"
-                                  disabled={replaying || !!h.busted}
-                                  onClick={() => { selectHand(h.id); hit(h.id) }}
-                                >
-                                  抽牌
-                                </button>
-                                <button
-                                  className="btn btn-stand"
-                                  disabled={replaying}
-                                  onClick={() => { selectHand(h.id); stand(h.id) }}
-                                >
-                                  停牌
-                                </button>
-                              </div>
-                            )}
-                          </div>
-                        )
-                      })}
-                    </div>
-                  </section>
-                )}
-
-                {/* 庄家视角：玩家手牌标题（沿用原分组标题逻辑） */}
-                {isHouseViewer && (
-                  <section className="ui-block">
-                    <div className="ui-section-head">
-                      <h1 className="ui-section-title">{selectedHandId ? '玩家手牌' : '对局'}</h1>
-                    </div>
-                  </section>
-                )}
-
-                {/* 对手一览：权限过滤与庄家视角文案完全沿用 */}
-                {opponents.length > 0 && (
-                  <div className="opps">
-                    {opponents.map((p) => (
-                      <OppCard
-                        key={p.id}
-                        p={p}
-                        canCompare={candidates.length > 0 && !replaying}
-                        onCompare={dealerCompare}
-                        selectedId={isHumanDealer ? selectedHandId : null}
-                        onSelect={isHumanDealer ? selectHand : undefined}
-                        dealerView={isHumanDealer}
-                        roundKey={game.gameId}
-                      />
-                    ))}
-                  </div>
-                )}
-
-                {/* 结算面板 */}
-                {phase === 'SETTLED' && room.status === 'SETTLED' && (
-                  <div className="settle-summary">
-                    {!isHouseViewer &&
-                      ownHands.filter((h) => h.result).map((h) => (
-                        <div key={h.id} className="line">
-                          <span>
-                            第 {ownHands.indexOf(h) + 1} 组 · {h.visiblePoints} 点 · {OUTCOME_TEXT[h.result!.outcome] ?? h.result!.outcome}
-                          </span>
-                          <span className={`outcome-tag ${outcomeKind(h.result!.outcome)}`}>
-                            {h.result!.playerDelta > 0 ? '+' : ''}{h.result!.playerDelta}
-                          </span>
-                        </div>
-                      ))}
-                    {isHouseViewer && (
-                      <div className="line">
-                        <span>本局庄家盈亏</span>
-                        <span className="points-pill">{game.dealer.roundDelta > 0 ? '+' : ''}{game.dealer.roundDelta}</span>
-                      </div>
-                    )}
-                    <div className="online-row">
-                      <button className="btn-gold" onClick={rematch}>再来一局（重新匹配）</button>
-                      <button className="btn-ghost" onClick={leaveRoom}>回到大厅</button>
-                    </div>
-                  </div>
-                )}
               </div>
+
+              {/* 手牌特效舞台：占据除左侧菜单与庄家展示区外的主内容区域 */}
+              <HandEffectStage
+                handId={selected.handId}
+                tier={selected.tier}
+                special={selected.fiveDragon || selected.jack}
+                jack={selected.jack}
+                busted={selected.busted}
+                settled={selected.settled}
+                outcome={selected.outcome}
+                roundKey={game.gameId}
+                viewerIsOwner={!isHouseViewer}
+              >
+                <div className="ui-main-inner ui-main-stage">
+                  {/* 自己的手牌：标题 + 手牌，面板保持挂载、仅隐藏未选中项 */}
+                  {!isHouseViewer && ownSelected && (
+                    <section className="ui-block">
+                      <div className="ui-section-head">
+                        <h1 className="ui-section-title">第 {ownHands.indexOf(ownSelected) + 1} 组</h1>
+                      </div>
+                      <div className="own-hands" style={{ ['--card-w' as string]: `${cardW}px` }}>
+                        {ownHands.map((h, i) => {
+                          const operable = h.status === 'PLAYING' && phase === 'OPERATION'
+                          return (
+                            <div key={h.id} hidden={selectedHandId !== h.id} className="own-hand-slot">
+                              <HandCardPanel
+                                hand={{
+                                  id: h.id,
+                                  cards: h.cards,
+                                  points: h.visiblePoints,
+                                  multiplier: h.multiplier,
+                                  status: h.status,
+                                  busted: h.busted,
+                                  result: h.result,
+                                }}
+                                index={i}
+                                selected={selectedHandId === h.id}
+                                operable={operable}
+                                onClick={() => { AudioManager.play('click'); selectHand(h.id) }}
+                                stampWithAmount={false}
+                              />
+                              {operable && (
+                                <div className="own-hand-actions">
+                                  <button
+                                    className="btn btn-hit"
+                                    disabled={replaying || !!h.busted}
+                                    onClick={() => { selectHand(h.id); hit(h.id) }}
+                                  >
+                                    抽牌
+                                  </button>
+                                  <button
+                                    className="btn btn-stand"
+                                    disabled={replaying}
+                                    onClick={() => { selectHand(h.id); stand(h.id) }}
+                                  >
+                                    停牌
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </section>
+                  )}
+
+                  {/* 庄家视角：玩家手牌标题（沿用原分组标题逻辑） */}
+                  {isHouseViewer && (
+                    <section className="ui-block">
+                      <div className="ui-section-head">
+                        <h1 className="ui-section-title">{selectedHandId ? '玩家手牌' : '对局'}</h1>
+                      </div>
+                    </section>
+                  )}
+
+                  {/* 对手一览：权限过滤与庄家视角文案完全沿用 */}
+                  {opponents.length > 0 && (
+                    <div className="opps">
+                      {opponents.map((p) => (
+                        <OppCard
+                          key={p.id}
+                          p={p}
+                          canCompare={candidates.length > 0 && !replaying}
+                          onCompare={dealerCompare}
+                          selectedId={isHumanDealer ? selectedHandId : null}
+                          onSelect={isHumanDealer ? selectHand : undefined}
+                          dealerView={isHumanDealer}
+                          roundKey={game.gameId}
+                        />
+                      ))}
+                    </div>
+                  )}
+
+                  {/* 结算面板 */}
+                  {phase === 'SETTLED' && room.status === 'SETTLED' && (
+                    <div className="settle-summary">
+                      {!isHouseViewer &&
+                        ownHands.filter((h) => h.result).map((h) => (
+                          <div key={h.id} className="line">
+                            <span>
+                              第 {ownHands.indexOf(h) + 1} 组 · {h.visiblePoints} 点 · {OUTCOME_TEXT[h.result!.outcome] ?? h.result!.outcome}
+                            </span>
+                            <span className={`outcome-tag ${outcomeKind(h.result!.outcome)}`}>
+                              {h.result!.playerDelta > 0 ? '+' : ''}{h.result!.playerDelta}
+                            </span>
+                          </div>
+                        ))}
+                      {isHouseViewer && (
+                        <div className="line">
+                          <span>本局庄家盈亏</span>
+                          <span className="points-pill">{game.dealer.roundDelta > 0 ? '+' : ''}{game.dealer.roundDelta}</span>
+                        </div>
+                      )}
+                      <div className="online-row">
+                        <button className="btn-gold" onClick={rematch}>再来一局（重新匹配）</button>
+                        <button className="btn-ghost" onClick={leaveRoom}>回到大厅</button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              </HandEffectStage>
             </HandWorkspace>
           </main>
         </div>

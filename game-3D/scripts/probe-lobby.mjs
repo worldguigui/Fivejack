@@ -1,0 +1,12 @@
+import { createRequire } from 'node:module'
+const require = createRequire(import.meta.url)
+const { chromium } = require('../frontend/node_modules/playwright')
+const b = await chromium.launch()
+const page = await (await b.newContext({ viewport: { width: 1440, height: 900 } })).newPage()
+await page.goto('http://localhost:5173/', { waitUntil: 'networkidle' })
+await page.locator('.online-input').first().fill('大厅截图' + (Date.now() % 1000))
+await page.locator('.btn-gold').first().click()
+await page.waitForURL('**/lobby', { timeout: 8000 })
+await new Promise((r) => setTimeout(r, 800))
+await page.screenshot({ path: 'shots/v023-lobby.png' })
+await b.close()

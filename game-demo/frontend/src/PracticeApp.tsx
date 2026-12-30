@@ -11,6 +11,7 @@ import StartOverlay from './components/StartOverlay'
 import SettlementBanner from './components/SettlementBanner'
 import { HandNav, type HandNavItem } from './components/HandNav'
 import { HandWorkspace } from './components/HandWorkspace'
+import { HandEffectStage } from './components/HandEffectStage'
 import { useGameLoop } from './hooks/useGameLoop'
 import { useCardWidth } from './hooks/useCardWidth'
 import { AudioManager } from './audio/AudioManager'
@@ -181,17 +182,9 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
 
           {selected && (
             <main className="ui-main">
-              <HandWorkspace
-                handId={selected.id}
-                tier={tierOf(selected.multiplier)}
-                status={selected.status}
-                settled={selected.settled}
-                busted={selected.busted || selected.status === 'BUST'}
-                special={selected.status === 'FIVE_DRAGON' || selected.status === 'JACK'}
-                outcome={selected.result?.outcome}
-                roundKey={view?.gameId ?? ''}
-              >
-                <div className="ui-main-inner">
+              <HandWorkspace>
+                {/* 庄家手牌展示区：位于特效舞台之外，不受手牌特效影响 */}
+                <div className="ui-main-inner ui-main-top">
                   <div className="ui-crumb">游戏<span>/</span>手牌</div>
 
                   {/* 庄家区：标题（右侧倒计时）+ 庄家手牌，DealerArea 自身注册 'dealer' 特效锚点 */}
@@ -204,23 +197,38 @@ export default function PracticeApp({ onExit }: { onExit: () => void }) {
                       <DealerArea />
                     </div>
                   </section>
-
-                  <section className="ui-block">
-                    <div className="ui-section-head">
-                      <h1 className="ui-section-title">第 {selectedIndex + 1} 组</h1>
-                    </div>
-                    <div className="hands-zone" style={{ ['--card-w' as string]: `${cardW}px` }}>
-                      {/* 面板保持挂载、仅隐藏未选中项：切换菜单不重置手牌数据与动画 */}
-                      <div className="hands-zone-inner">
-                        {hands.map((hand, i) => (
-                          <HandPanel key={hand.id} hand={hand} index={i} />
-                        ))}
-                      </div>
-                    </div>
-                  </section>
-
-                  <ActionBar />
                 </div>
+
+                {/* 手牌特效舞台：占据除左侧菜单与庄家展示区外的主内容区域 */}
+                <HandEffectStage
+                  handId={selected.id}
+                  tier={tierOf(selected.multiplier)}
+                  special={selected.status === 'FIVE_DRAGON' || selected.status === 'JACK'}
+                  jack={selected.status === 'JACK'}
+                  busted={selected.busted || selected.status === 'BUST'}
+                  settled={selected.settled}
+                  outcome={selected.result?.outcome ?? null}
+                  roundKey={view?.gameId ?? ''}
+                  viewerIsOwner
+                >
+                  <div className="ui-main-inner ui-main-stage">
+                    <section className="ui-block">
+                      <div className="ui-section-head">
+                        <h1 className="ui-section-title">第 {selectedIndex + 1} 组</h1>
+                      </div>
+                      <div className="hands-zone" style={{ ['--card-w' as string]: `${cardW}px` }}>
+                        {/* 面板保持挂载、仅隐藏未选中项：切换菜单不重置手牌数据与动画 */}
+                        <div className="hands-zone-inner">
+                          {hands.map((hand, i) => (
+                            <HandPanel key={hand.id} hand={hand} index={i} />
+                          ))}
+                        </div>
+                      </div>
+                    </section>
+
+                    <ActionBar />
+                  </div>
+                </HandEffectStage>
               </HandWorkspace>
             </main>
           )}

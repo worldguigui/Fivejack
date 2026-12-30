@@ -55,7 +55,7 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
         {pvpBlockedHint && <p className="pvp-blocked-hint">{pvpBlockedHint}</p>}
         {queued ? (
           <div className="online-row">
-            <span style={{ color: '#e3cf9e' }}>
+            <span style={{ color: 'var(--ui-accent)' }}>
               匹配中（{queued.role === 'DEALER' ? '庄家' : '玩家'}）… 满 5 人立即开局，或等满 3 秒后 2 人即可开局
             </span>
             <button className="btn-ghost" onClick={cancelMatch}>取消</button>
@@ -140,9 +140,9 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
       <section className="online-panel">
         <h3>我的战绩</h3>
         {records === null ? (
-          <p style={{ fontSize: 13, color: '#b8ac8d' }}>加载中…</p>
+          <p style={{ fontSize: 13, color: 'var(--ui-text-3)' }}>加载中…</p>
         ) : records.length === 0 ? (
-          <p style={{ fontSize: 13, color: '#b8ac8d' }}>还没有对局记录</p>
+          <p style={{ fontSize: 13, color: 'var(--ui-text-3)' }}>还没有对局记录</p>
         ) : (
           <div className="settle-summary">
             {records.slice(0, 8).map((r) => (
@@ -163,9 +163,9 @@ export default function LobbyScreen({ onPractice }: { onPractice: () => void }) 
       <section className="online-panel">
         <h3>排行榜（余额）</h3>
         {board === null ? (
-          <p style={{ fontSize: 13, color: '#b8ac8d' }}>加载中…</p>
+          <p style={{ fontSize: 13, color: 'var(--ui-text-3)' }}>加载中…</p>
         ) : board.length === 0 ? (
-          <p style={{ fontSize: 13, color: '#b8ac8d' }}>暂无数据</p>
+          <p style={{ fontSize: 13, color: 'var(--ui-text-3)' }}>暂无数据</p>
         ) : (
           <div className="settle-summary">
             {board.map((p, i) => (

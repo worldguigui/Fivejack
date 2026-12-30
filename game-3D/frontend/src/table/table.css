@@ -1,0 +1,222 @@
+body, .game3d, .entry {
+  background:#0c0a0a;
+  color:#f4dfbb;
+  font-family: Georgia, "STSong", "Songti SC", "SimSun", serif;
+}
+.game3d,.entry { position:relative; height:100dvh; overflow:hidden; isolation:isolate }
+.scene, .scene canvas, .dust, .gloom { position:absolute; inset:0; width:100%; height:100%; pointer-events:none }
+.scene { isolation:isolate; overflow:hidden; --tint:135,4,0 }
+.scene.gilded { --tint:180,100,9 }
+.scene .chamber {
+  filter: brightness(calc(1 - var(--pressure)*0.4)) sepia(calc(var(--pressure)*0.64));
+  transition: filter 900ms;
+}
+.gloom {
+  background:radial-gradient(ellipse at center,transparent 32%,#07040347 66%,#050404dd 100%),
+    linear-gradient(0deg, #090508 0%, transparent 21%,transparent 85%, #08040578);
+  z-index:4;
+}
+.gloom:before, .gloom:after { content:""; position:absolute; inset:0; transition:opacity 1s; opacity:var(--pressure) }
+.gloom:before { background: radial-gradient(ellipse at center,transparent 28%,rgba(var(--tint),.56) 74%,#080101 99%) }
+.gloom:after { background:url("/assets/暗红烟雾-小.webp") center/cover; opacity:calc(var(--pressure)*0.39); animation:swirl 11s alternate infinite ease-in-out }
+.gilded .gloom:after { filter:sepia(1) }
+.scene[data-tier="0"] .gloom:after { animation:none }
+@media(prefers-reduced-motion:reduce) {
+  .scene .gloom:after,.scene .candlelight { animation:none }
+}
+@keyframes swirl { to { transform:scale(1.19) translateX(4%) } }
+.dust { background:repeating-linear-gradient(0deg,#00000016, #00000016 1px,transparent 1px,transparent 4px); z-index:4 }
+.scene .fingers { z-index:4 }
+.shoe {
+  position:absolute; aspect-ratio:5/7; transform:translate(-50%,-50%) perspective(420px) rotateX(46deg) rotateZ(17deg);
+  background:repeating-linear-gradient(45deg,#893e2e 0 1px,#521619 1px 4px);
+  border:2px solid #bea16b; outline:2px solid #551c0d; border-radius:4px;
+  box-shadow:1px 4px #ba9666,2px 6px #59402c,2px 10px #95744f,2px 12px #402920,4px 15px 10px #04020298;
+}
+.shoe:before { content:"♠"; display:grid; place-items:center; position:absolute; inset:8%; border:1px solid #a26a39; color:#dab879 }
+.at-seat { position:absolute; z-index:2; pointer-events:none }
+.at-seat.own { z-index:3 }
+.spread { transform:perspective(740px) rotateX(37deg); transform-style:preserve-3d }
+.own .spread { transform:perspective(780px) rotateX(13deg) }
+.in-hand { position:absolute; translate:-50% -50%; filter:drop-shadow(2px 6px 4px #05030195); transition: rotate 350ms,left 350ms,top 350ms }
+.scene .card-half,.public-cards .card-half { border-radius:6% }
+.scene .card-svg { filter:none }
+.scene .result-stamp {
+  top:0; left:0; translate:-50% -30%; white-space:nowrap; padding:6px 15px;
+  border-radius:3px; background:#170f0eeb; color:#ffd889; border:2px solid currentColor;
+  font-size:clamp(16px,2.5vh,24px); text-indent:5px; box-shadow:0 2px 13px #0006;
+}
+.scene .stamp-lose { color:#ff8262 }
+.scene .stamp-push { color:#e2d7c5 }
+.seat-label {
+  z-index:6; pointer-events:auto; position:absolute; translate:-50% -50%; padding:5px 11px;
+  border:1px solid #b68b506b; background:#100d0cea; color:#f5e0b7;
+  max-width:min(224px,28vw); white-space:nowrap; font-size:13px; letter-spacing:1px;
+}
+.seat-label b,.seat-label span { display:inline-block; vertical-align:middle; overflow:hidden; text-overflow:ellipsis; max-width:110px }
+.seat-label span { color:#d2c3a6; padding-left:9px; font-size:12px }
+.seat-label.house b { color:#e2b361 }
+.scene:not([data-seats="2"]) .seat-label { max-width:min(166px,24vw); padding:4px 7px }
+.scene:not([data-seats="2"]) .seat-label b, .scene:not([data-seats="2"]) .seat-label span { display:block; padding:0; max-width:100%; margin:auto }
+.scene[data-seats="2"] .seat-label { max-width:min(325px,50vw) }
+.scene[data-seats="2"] .seat-label span { max-width:165px }
+.candlelight {
+  position:absolute; aspect-ratio:1; translate:-50% -50%; border-radius:50%;
+  background:radial-gradient(#ffe89e6b,#ff96001d 22%,transparent 66%);
+  animation: flicker 1.9s ease-in-out infinite alternate;
+}
+@keyframes flicker {
+  0%,58%,81% { transform:scale(.84); opacity:.46 }
+  47%,74%,100% { transform:scale(1.13); opacity:.87 }
+}
+.seat-label:not(:disabled):hover { border-color:#f7c872; cursor:pointer }
+
+.heads-up,.console { position:absolute; z-index:5; width:100%; display:flex; align-items:center }
+.heads-up { top:0; padding:16px 2.5vw; justify-content:space-between; background:linear-gradient(#0b0808ac,transparent); font-size:15px }
+.heads-up>div,.moves,.hand-info { display:flex; align-items:center; gap:16px }
+.heads-up .phase { position:absolute; left:50%; translate:-50% 0; gap:10px; text-shadow:0 1px 6px #000; letter-spacing:2px }
+.phase time { color:#e5c481; font-variant-numeric:tabular-nums }
+.phase time.urgent,.loss,.hand-info em,.busted b { color:#ff9273 }
+.heads-up button,.inspect button,.game3d .close { padding:6px 11px; background:#110d0bc7; border:1px solid #c69c6059; color:#edcf9d; cursor:pointer; font-size:14px }
+.heads-up input { width:72px; accent-color:#d7af6d }
+.balance { color:#f1c277; font-size:18px; white-space:nowrap }
+.table-title { font-weight:bold; font-size:21px; letter-spacing:3px }
+.table-title small { color:#b49d79; font-size:13px; margin-left:8px; font-weight:400; letter-spacing:1px }
+.console {
+  bottom:0; flex-direction:column; gap:clamp(7px,1.4vh,16px); padding:10px 14px max(2vh,env(safe-area-inset-bottom));
+  background:linear-gradient(transparent,#080606f5 68%); pointer-events:none;
+}
+.console>* { pointer-events:auto }
+.hand-info { color:#f1ddbb; text-shadow:0 1px 5px #000; gap:13px; font-size:17px }
+.hand-info strong { font-size:23px }
+.hand-info em { font-style:normal }
+.hand-info em.gain { color:#ffdf98 }
+.multiple { display:inline-block; background:#491615; border:1px solid #cb8a49; padding:2px 9px; color:#ffde98; animation:pop .45s ease-out }
+@keyframes pop { from { transform:scale(1.3); filter:brightness(2.2) } }
+.moves { min-height:44px; font-size:18px; color:#f8dea9 }
+.moves button,.entry .btn-gold,.game3d .btn-start {
+  background:linear-gradient(#302624,#151213); color:#f6d99d; border:1px solid #ba9057; min-width:135px;
+  padding:11px 23px; border-radius:2px; font-size:17px; letter-spacing:2px; cursor:pointer;
+  box-shadow:inset 0 0 0 3px #190f0866,0 2px 5px #0008; transition:filter .18s;
+}
+.moves button.primary,.entry .btn-gold,.game3d .btn-start { background:linear-gradient(#ebcc8e,#b58343); color:#24140c; font-weight:bold; border-color:#ffdf98 }
+.moves kbd { font:12px Georgia; opacity:.72; margin-left:7px; border:1px solid; padding:1px 4px }
+.game3d button:disabled:not(.seat-label),.entry button:disabled { opacity:.55; cursor:default }
+.game3d button:enabled:hover,.entry button:enabled:hover { filter:brightness(1.3); border-color:#f8d390 }
+.hand-strip { display:flex; max-width:100%; overflow-x:auto; gap:5px; scrollbar-width:thin; scrollbar-color:#775630 transparent }
+.hand-strip button {
+  min-width:112px; padding:6px 10px; color:#cab68e; border:1px solid #96704252; background:#17120fc9;
+  font-size:14px; white-space:nowrap; cursor:pointer;
+}
+.hand-strip button span { display:block; max-width:136px; overflow:hidden; text-overflow:ellipsis; margin-bottom:2px; font-size:12px }
+.hand-strip button b { margin-right:6px }
+.hand-strip button[aria-pressed=true] { background:#3c2c1e; color:#ffe7ae; border-color:#c59452; box-shadow:inset 0 2px #efc277 }
+.inspect { position:absolute; inset:0; display:grid; place-items:center; background:#090509aa; z-index:7 }
+.inspect section { max-height:78dvh; overflow:auto; background:#191512; padding:24px; border:1px solid #a37d48; width:min(94%,550px) }
+.inspect h2 { font-size:21px; margin:4px 0 16px }
+.game3d .close { float:right }
+.public-row { padding:12px 0; border-top:1px solid #a37d4855; display:flex; justify-content:space-between; gap:8px; align-items:center; font-size:14px }
+.public-cards { display:flex; --card-w:clamp(37px,10vw,54px); padding-left:14px }
+.public-cards .card-wrap { margin-left:-14px }
+
+/* 入场和候场 */
+.showcase { position:absolute; inset:0 -16% 0 21%; z-index:-2 }
+.entry { display:flex; align-items:center; min-height:565px }
+.entry:before { content:""; position:absolute; inset:0; background:linear-gradient(90deg,#0b0909 4%,#100d0dfd 21%,#0d0a0a99 39%,transparent 58%); z-index:-1 }
+.entry-content { width:min(380px,35vw); margin-left:8vw; text-align:center }
+.entry h1,.salon { letter-spacing:0.2em; text-indent:0.2em; color:#f2d198; font:700 clamp(60px,6.2vw,106px) "STSong","SimSun",serif; letter-spacing:0.18em; text-shadow:0 3px #694426,0 6px 16px #000 }
+.insignia,.byline { color:#be8f4e; font-size:14px; margin:20px 0; letter-spacing:5px }
+.insignia span { color:#e2bc7d; margin:0 10px; font:14px Georgia; letter-spacing:5px }
+.byline { margin:19px 0 50px; display:flex; gap:14px; align-items:center; justify-content:center }
+.byline:before,.byline:after { content:""; height:1px; width:25%; background:linear-gradient(90deg,transparent,#b1864e) }
+.byline:after { transform:scaleX(-1) }
+.entry .login-tabs { gap:0; margin-bottom:24px }
+.entry .login-tabs button,.preview-nav button { cursor:pointer; color:#ae9b83; border:0; border-bottom:1px solid #876a414d; font-size:15px; border-radius:0; padding:11px 0; background:none }
+.entry .login-tabs .on,.preview-nav button[aria-pressed=true] { color:#f8d994; border-color:#dcad69; background:linear-gradient(transparent,#dfa95219) }
+.entry .login-field,.entry .login-hint,.online-shell .meta,.online-shell .online-top,.online-shell .btn-ghost,.online-shell .who strong,.online-shell .chip-opt:not(.on) { color:#c7b398 }
+.entry .online-row { flex-direction:column; gap:17px }
+.entry .online-row>* { width:100% }
+.entry .online-row .btn-gold { min-height:48px }
+.entry .online-input,.online-shell .online-input { background:#110f0f9c; padding:12px; border:1px solid #b6945d63; border-radius:2px; color:#ecd9b6 }
+.entry .login-error,.online-shell .btn-danger { color:#ec957e }
+.preview-nav { position:absolute; bottom:5.5%; left:68.5%; translate:-50%; font-size:13px; letter-spacing:2px; color:#ba9c71; white-space:nowrap }
+.preview-nav button { width:56px; margin-left:6px; font-size:14px }
+.online-shell:not(.has-backdrop) {
+  background:radial-gradient(ellipse at 50% 0%,#2f2420,transparent 70%),#100e0e;
+  color:#f1d9af; --ui-text-3:#b29c81; --ui-accent:#e8be7d;
+}
+.salon { font-size:36px; margin:18px 0 30px }
+.salon small { font:13px Georgia; letter-spacing:4px; vertical-align:middle }
+.online-shell .online-panel,.game3d .start-panel { background:#201b18ed; border:1px solid #9574416b; border-radius:3px; color:#f3dbad }
+.online-shell .online-panel h3,.online-shell .rid,.game3d .start-title,.game3d .start-field label b { color:#e9c182 }
+.online-shell .seat-card,.online-shell .role-tag,.online-shell .role-tag.dealer { background:#c7965126; color:#f0d9b6 }
+.online-shell button { border-radius:3px }
+.flat-link { color:#dbc193; text-underline-offset:4px; white-space:nowrap }
+.online-top .who { min-width:0; overflow-wrap:anywhere }
+.online-top .online-row { justify-content:flex-end }
+.online-shell:not(.has-backdrop) {
+  --ui-bg:#1c1613; --ui-text:#ecdbbc; --ui-text-2:#d6c1a1; --ui-accent-soft:#453423;
+  --ui-surface:#2b231d; --ui-subtle:#251b18; --ui-border:#5b422f; --ui-border-strong:#74523a;
+}
+.online-shell .chip-opt.on,.online-shell .btn-gold { background:#e2bf82; color:#24170c }
+.online-shell .btn-danger,.online-shell .btn-ghost { background:transparent; border-color:#89664a }
+.online-shell .btn-gold:hover:not(:disabled) { background:#f7d697 }
+.online-shell .btn-danger:hover:not(:disabled) { background:#4a2620 }
+.online-shell .outcome-tag.win { color:#a3dca7 }
+.online-shell .outcome-tag.lose,.online-shell .pvp-blocked-hint { color:#ff9784 }
+.online-shell .outcome-tag.push { color:#f6deb5 }
+.game3d .start-field .hand-count-picker { display:grid; grid-template-columns:repeat(7,1fr) }
+.game3d .start-field .count-chip { min-width:0; height:32px; padding-inline:6px }
+.game3d .btn-start { height:46px }
+.game3d .start-desc { padding-inline:0 }
+.game3d .overlay-backdrop { background:#08050587; overflow:auto; padding:16px; align-items:safe center }
+.game3d .start-panel { max-height:none; padding:26px; text-align:left }
+.game3d .start-sub,.game3d .start-desc,.game3d .start-field label,.game3d .start-econ { color:#cab999; text-align:left }
+.game3d .count-chip { background:#171210; color:#e7ce9c; border:1px solid #745737; border-radius:3px }
+.game3d .count-chip.is-active { background:#dfbc7b; color:#1e110b }
+.game3d .btn-start { width:100%; margin-top:15px }
+@media(max-width:800px) {
+  .entry-content { width: min(420px,90vw); margin:0 auto 32px }
+  .entry { align-items:flex-end; min-height:740px }
+  .entry h1 { font-size:50px }
+  .insignia { margin:6px 0 }
+  .showcase { inset:0 0 42% }
+  .entry:before { background:linear-gradient(transparent 19%,#0b0909 52%) }
+  .byline { margin:9px 0 18px }
+  .preview-nav { top:2%; bottom:auto; left:50%; text-shadow:0 1px 3px black; background:#0d080897; padding:0 8px }
+  .preview-nav button { width:38px }
+  .table-title, .heads-up input { display:none }
+  .heads-up>div,.heads-up .phase { gap:4px; font-size:13px; letter-spacing:0 }
+  .heads-up button { font-size:12px; padding:6px }
+  .heads-up .phase { left:43% }
+  .balance { font-size:14px }
+  .hand-strip button { min-width:88px; padding:5px }
+  .seat-label { padding:3px 6px; font-size:11px; letter-spacing:0; max-width:30vw }
+  .seat-label b,.seat-label span { display:block; padding:0; max-width:25vw; font-size:11px }
+  .moves { gap:8px }
+  .moves button { min-width:86px; padding:9px 14px; font-size:15px }
+  .moves kbd { display:none }
+}
+@media(max-aspect-ratio:4/5) {
+  .game3d .scene { inset:0 0 auto; height:78%; width:100% }
+  .game3d .scene .own { margin-top:12vh }
+  .game3d .scene .fingers { mask-image:linear-gradient(black 64%,transparent 78%) }
+  .game3d .scene:not([data-seats="2"]) .seat-label { padding:2px 3px; max-width:22vw }
+  .heads-up .phase { font-size:12px }
+  .game3d .start-panel { padding:18px }
+  .online-top .online-row { gap:4px }
+  .online-top .online-row button { padding:5px 8px }
+  .online-shell .salon { font-size:28px }
+  .console { padding-bottom:4vh }
+  .hand-info { font-size:15px }
+}
+@media(max-height:610px) {
+  .heads-up { padding-block:5px }
+  .console { gap:4px; padding-block:3px }
+  .hand-info,.hand-info strong { font-size:14px }
+  .moves { min-height:30px }
+  .moves button { padding:6px 10px; font-size:14px }
+  .hand-strip button { display:flex; align-items:center; min-width:auto; gap:6px; font-size:13px }
+  .hand-strip button span { margin:0 }
+  .target { font-size:12px }
+}

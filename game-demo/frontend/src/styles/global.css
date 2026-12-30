@@ -579,14 +579,7 @@ button {
   background: rgba(248, 241, 222, 0.34);
   transition: background 0.6s, border-color 0.6s;
 }
-/* 原本包裹单组手牌的外围特效重新挂载到整个工作区，并裁剪在工作区内 */
-.hand-workspace > .pressure-vignette { inset: 0; border-radius: inherit; }
-.hand-workspace > .hand-omen,
-.hand-workspace > .jack-sword { border-radius: inherit; }
-.hand-workspace > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword) {
-  position: relative;
-  z-index: 1;
-}
+/* 工作区只是版式容器：手牌外围特效仍留在各自的手牌面板内，不向工作区扩散 */
 .hand-workspace-content {
   flex: 1;
   min-height: 0;
@@ -596,22 +589,42 @@ button {
   justify-content: center;
   gap: 6px;
 }
-.hand-workspace.pressure-2 { background: rgba(10, 2, 3, 0.18); }
-.hand-workspace.pressure-3 { background: rgba(12, 3, 3, 0.32); border-color: rgba(122, 30, 36, 0.4); }
-.hand-workspace.pressure-2,
-.hand-workspace.pressure-3,
-.hand-workspace.pressure-4,
-.hand-workspace.pressure-5 { --text: #e8dcc3; --text-dim: #a89877; }
-.hand-workspace.pressure-5 { border-color: rgba(255, 176, 46, 0.45); }
-.hand-workspace.pressure-5::after {
-  content: '';
+
+/* ==================================================================
+   手牌特效舞台（单人与联机共用，PC 与移动端一致）
+   位于庄家手牌展示区下方，占满主内容区剩余的整块区域：
+   - 左侧菜单栏在 .ui-main 之外，天然不被覆盖；
+   - 庄家展示区位于舞台之前的独立 .ui-main-top 容器中，不被覆盖。
+   特效层绝对定位铺满舞台并裁剪在舞台内；内容层位于其上方可正常交互。
+   ================================================================== */
+.hand-fx-stage {
+  position: relative;
+  flex: 1 0 auto;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  margin-top: 24px;
+  isolation: isolate;
+  overflow: hidden;
+}
+.hand-fx-layers {
   position: absolute;
   inset: 0;
-  border-radius: inherit;
   pointer-events: none;
-  z-index: 2;
-  border: 1px solid rgba(255, 176, 46, 0.32);
-  box-shadow: inset 0 0 30px rgba(108, 78, 16, 0.3);
+  overflow: hidden;
+}
+/* 暗角铺满整个舞台，不再使用面板级的负偏移 */
+.hand-fx-layers > .pressure-vignette {
+  inset: 0;
+  border-radius: 0;
+}
+.hand-fx-stage-content {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
 }
 
 /* 未选中的手牌保持挂载但不显示：切换菜单不改游戏状态、不打断动画 */
@@ -891,8 +904,8 @@ button {
    不遮挡点数/花色/倍率/按钮（信息层在上）；裁剪在面板框内不外溢。 */
 .hand-panel > .jack-sword,
 .own-hand > .jack-sword,
-.hand-workspace > .jack-sword,
 .opp-hand > .jack-sword,
+.hand-fx-layers > .jack-sword,
 .dealer-zone > .jack-sword,
 .dealer-area > .jack-sword {
   position: absolute;
@@ -1054,7 +1067,7 @@ button {
   35% { opacity: 0.42; }
   100% { opacity: 0; }
 }
-.is-settled-push .hand-panel, .own-hand.is-settled-push { filter: saturate(0.6); transition: filter 1.2s ease; }
+.is-settled-push .hand-panel, .hand-panel.is-settled-push, .own-hand.is-settled-push { filter: saturate(0.6); transition: filter 1.2s ease; }
 
 /* 内容垫在暗角/阴影伪元素之上、局部危险装饰之上（PressureVignette/HandOmen/JackSword 保持 z-0） */
 .hand-panel > *:not(.pressure-vignette):not(.hand-omen):not(.settle-veil):not(.jack-sword) {
@@ -1680,21 +1693,22 @@ button {
   --gold-bright: #8f6e30;
   --gold-dim: rgba(168, 130, 60, 0.35);
   --gold-faint: rgba(168, 130, 60, 0.14);
-  --ink: #ffffff;
-  --panel: #ffffff;
-  --panel-border: #e9e2d2;
+  /* 全站界面主题：1.0.5 纯白与 1.0.2 纸张黄的中间色（单人/联机对局页共用） */
+  --ink: #ece6da;
+  --panel: #f5f1e6;
+  --panel-border: #ded2b7;
   --text: #2b2721;
   --text-dim: #6e6555;
-  --ui-bg: #ffffff;
-  --ui-surface: #fdfbf6;
-  --ui-subtle: #f6f1e4;
-  --ui-border: #e9e2d2;
-  --ui-border-strong: #dcd2bb;
+  --ui-bg: #f5f1e6;
+  --ui-surface: #fbf8ef;
+  --ui-subtle: #e7e0cc;
+  --ui-border: #ded2b7;
+  --ui-border-strong: #d1c3a1;
   --ui-text: #2b2721;
   --ui-text-2: #6e6555;
   --ui-text-3: #9c917e;
   --ui-accent: #a8823c;
-  --ui-accent-soft: #f6edda;
+  --ui-accent-soft: #eadfc4;
   --ui-radius: 6px;
   --ui-font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', Roboto, Helvetica, Arial, sans-serif;
 }
@@ -1934,8 +1948,11 @@ button, input, select { font-family: inherit; }
 .ui-side-back:hover { background: var(--ui-subtle); color: var(--ui-text); }
 .ui-main { flex: 1; min-width: 0; display: flex; padding: 16px; }
 .ui-main .hand-workspace { flex: 1; min-width: 0; }
-.hand-workspace-content { align-items: stretch; justify-content: flex-start; overflow-y: auto; }
+.hand-workspace-content { align-items: stretch; justify-content: flex-start; overflow-y: auto; gap: 0; }
 .ui-main-inner { width: 100%; max-width: 980px; padding: 24px 32px 40px; }
+/* 拆分为“庄家区（舞台外） + 手牌特效舞台内容”，保持原 1.0.5 间距不变 */
+.ui-main-inner.ui-main-top { padding-bottom: 0; }
+.ui-main-inner.ui-main-stage { padding-top: 0; }
 
 .ui-crumb { font-size: 12px; color: var(--ui-text-3); margin-bottom: 12px; }
 .ui-crumb span { margin: 0 6px; }
@@ -1997,6 +2014,7 @@ button, input, select { font-family: inherit; }
   .hand-nav-item { flex: 0 0 auto; scroll-snap-align: none; }
   .hand-nav-arrow { display: none !important; }
   .ui-main-inner { padding: 16px 12px 32px; }
+  .hand-fx-stage { margin-top: 18px; }
   .ui-section-title { font-size: 15px; }
   .ui-block + .ui-block { margin-top: 18px; }
   .ui-dealer-row { flex-wrap: wrap; }

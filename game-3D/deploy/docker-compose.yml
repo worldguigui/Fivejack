@@ -1,0 +1,27 @@
+# /home/ubuntu/fj/docker-compose.yml —— 五小龙棋牌室后端
+services:
+  fj:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: fj:latest
+    container_name: fj
+    expose:
+      - "8080"                      # 仅 web 网络内可见，不要写 ports
+    environment:
+      - SPRING_DATASOURCE_URL=jdbc:sqlite:/data/five-dragon.db
+    volumes:
+      - /home/ubuntu/fj/data:/data  # SQLite 持久化（绑定挂载）
+    networks:
+      - web
+    restart: always
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s             # JVM 冷启动留足时间
+
+networks:
+  web:
+    external: true                  # 服务器已统一创建

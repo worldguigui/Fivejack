@@ -87,7 +87,7 @@ export default function RoomScreen() {
             <button className="btn-gold" onClick={startRound}>
               {room.round === 0 ? '开始游戏' : '再来一局'}
             </button>
-            <span style={{ fontSize: 13, color: '#b8ac8d' }}>
+            <span style={{ fontSize: 13, color: 'var(--ui-text-3)' }}>
               至少需要一名玩家坐桌；输赢按双方倍率结算
             </span>
           </div>
@@ -95,7 +95,7 @@ export default function RoomScreen() {
       )}
       {room.status !== 'PLAYING' && !isHost && (
         <section className="online-panel">
-          <p style={{ fontSize: 13, color: '#b8ac8d', margin: 0 }}>
+          <p style={{ fontSize: 13, color: 'var(--ui-text-3)', margin: 0 }}>
             等待房主开局…（掉线会自动停牌，重连即可继续）
           </p>
         </section>

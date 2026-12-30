@@ -1,0 +1,525 @@
+/* 联机界面（大厅 / 房间 / 网络对局）——在复古牌桌视觉基础上做紧凑面板 */
+
+/* global.css 为练习模式全屏牌桌锁死了 body 滚动；联机页面由 App 的 RouterBridge
+   按路由给 body 挂 body-scroll 类解锁（练习模式 /practice 不挂，保持锁定） */
+body.body-scroll {
+  overflow: auto;
+}
+
+.online-shell {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background:
+    radial-gradient(1200px 700px at 50% -10%, rgba(150, 110, 40, 0.16) 0%, transparent 60%),
+    linear-gradient(180deg, #ddd3b8 0%, #cfc2a0 100%);
+  color: #33271a;
+  font-family: inherit;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 24px 16px 40px;
+}
+
+/* 对局页：基础环境材质由 TableBackdrop 提供（与单人模式同一套背景系统） */
+.online-shell.has-backdrop {
+  background: none;
+}
+.online-shell.center { justify-content: center; }
+
+.online-top {
+  width: min(760px, 100%);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 18px;
+  font-size: 14px;
+  color: #7d6c4f;
+}
+.online-top .who strong { color: #33271a; margin-right: 10px; }
+.online-top .chip {
+  background: rgba(201, 164, 92, 0.14);
+  border: 1px solid rgba(201, 164, 92, 0.4);
+  border-radius: 999px;
+  padding: 2px 10px;
+  margin-left: 8px;
+  font-size: 12px;
+}
+.badge-off {
+  color: #8a3a2e;
+  border-color: rgba(224, 138, 122, 0.5) !important;
+}
+
+.online-panel {
+  width: min(760px, 100%);
+  background: rgba(248, 241, 222, 0.6);
+  border: 1px solid rgba(201, 164, 92, 0.28);
+  border-radius: 14px;
+  padding: 16px 18px;
+  margin-bottom: 14px;
+}
+.online-panel h3 {
+  margin: 0 0 10px;
+  font-size: 14px;
+  letter-spacing: 2px;
+  color: #8a6a1c;
+}
+
+.online-row { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+.online-input {
+  background: rgba(255, 252, 242, 0.55);
+  border: 1px solid rgba(110, 86, 46, 0.45);
+  border-radius: 8px;
+  color: #33271a;
+  padding: 8px 12px;
+  font-size: 15px;
+  outline: none;
+  min-width: 120px;
+}
+.online-input:focus { border-color: #8a6a1c; }
+
+.btn-gold {
+  background: linear-gradient(180deg, #d3b06a, #a9853f);
+  border: none;
+  border-radius: 8px;
+  color: #241d10;
+  font-weight: 700;
+  padding: 9px 18px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.btn-gold:disabled { opacity: 0.45; cursor: not-allowed; }
+.btn-ghost {
+  background: transparent;
+  border: 1px solid rgba(201, 164, 92, 0.45);
+  border-radius: 8px;
+  color: #4a3a26;
+  padding: 8px 16px;
+  font-size: 14px;
+  cursor: pointer;
+}
+.btn-danger {
+  background: transparent;
+  border: 1px solid rgba(224, 138, 122, 0.55);
+  border-radius: 8px;
+  color: #8a3a2e;
+  padding: 8px 16px;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chip-opt {
+  border: 1px solid rgba(201, 164, 92, 0.4);
+  background: transparent;
+  color: #4a3a26;
+  border-radius: 999px;
+  padding: 5px 12px;
+  font-size: 13px;
+  cursor: pointer;
+}
+.chip-opt.on {
+  background: rgba(201, 164, 92, 0.85);
+  color: #241d10;
+  font-weight: 700;
+  border-color: #8a6a1c;
+}
+
+.notice-toast {
+  position: fixed;
+  top: 18px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: rgba(30, 20, 12, 0.92);
+  border: 1px solid rgba(224, 138, 122, 0.6);
+  color: #f0d9cd;
+  border-radius: 10px;
+  padding: 10px 18px;
+  font-size: 14px;
+  z-index: 60;
+}
+
+/* 登录 / 注册 */
+.login-tabs { display: flex; gap: 6px; margin: 4px 0 14px; }
+.login-tabs button {
+  flex: 1;
+  background: transparent;
+  border: 1px solid rgba(110, 86, 46, 0.45);
+  color: #4a3a26;
+  border-radius: 8px;
+  padding: 7px 0;
+  font-size: 13px;
+  cursor: pointer;
+}
+.login-tabs button.on {
+  background: rgba(201, 164, 92, 0.85);
+  color: #241d10;
+  font-weight: 700;
+  border-color: #8a6a1c;
+}
+.login-hint { font-size: 13px; color: #7d6c4f; margin: 0 0 14px; }
+.login-field {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 10px;
+  font-size: 13px;
+  color: #7d6c4f;
+}
+.login-field > span { width: 44px; flex: none; }
+.login-field .online-input { flex: 1; }
+.login-error { color: #8a3a2e; font-size: 13px; margin: 10px 0 0; }
+
+/* 座位卡 */
+.seats { display: flex; flex-wrap: wrap; gap: 10px; }
+.seat-card {
+  flex: 1 1 130px;
+  min-width: 130px;
+  border: 1px solid rgba(110, 86, 46, 0.4);
+  border-radius: 10px;
+  padding: 10px 12px;
+  background: rgba(255, 252, 242, 0.5);
+  position: relative;
+  font-size: 13px;
+}
+.seat-card .dot {
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #58b078;
+}
+.seat-card.off .dot { background: #7a6f5c; }
+.seat-card .name { font-weight: 700; font-size: 15px; margin-bottom: 4px; }
+.seat-card .meta { color: #7d6c4f; }
+.seat-card .role-tag {
+  display: inline-block;
+  font-size: 11px;
+  border-radius: 4px;
+  padding: 1px 6px;
+  margin-right: 6px;
+  background: rgba(201, 164, 92, 0.2);
+  color: #6e5416;
+}
+.seat-card .role-tag.dealer { background: rgba(122, 40, 36, 0.18); color: #5c2420; }
+.room-id-line {
+  font-size: 15px;
+  margin-bottom: 12px;
+  color: #4a3a26;
+}
+.room-id-line .rid {
+  font-size: 24px;
+  letter-spacing: 6px;
+  font-weight: 800;
+  color: #33271a;
+  font-family: ui-monospace, monospace;
+}
+
+/* 网络对局桌面（内容层垫在 TableBackdrop 之上） */
+.game-shell {
+  width: min(1060px, 100%);
+  position: relative;
+  /* 内容承载层置于环境层（.ambient-pressure z-40）之上：
+     全局环境只压暗牌桌底面（A 区），牌面与操作按钮（B/C 区）不受环境暗化影响 */
+  z-index: 45;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+.game-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  color: #7d6c4f;
+}
+.phase-tag {
+  font-size: 12px;
+  padding: 2px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(201, 164, 92, 0.5);
+  color: #6e5416;
+  margin-right: 8px;
+}
+.dealer-zone {
+  border: 1px solid rgba(201, 164, 92, 0.28);
+  border-radius: 12px;
+  padding: 12px 16px;
+  background: rgba(255, 252, 242, 0.55);
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+.dealer-cards { display: flex; gap: 6px; --mc-w: 52px; }
+.points-pill {
+  font-size: 13px;
+  background: rgba(201, 164, 92, 0.15);
+  border-radius: 999px;
+  padding: 2px 10px;
+}
+.dealer-info { font-size: 13px; color: #7d6c4f; min-width: 120px; }
+
+.opps { display: flex; gap: 8px; flex-wrap: wrap; }
+.opp-card {
+  flex: 1 1 200px;
+  min-width: 0;
+  border: 1px solid rgba(110, 86, 46, 0.35);
+  border-radius: 10px;
+  background: rgba(255, 252, 242, 0.5);
+  padding: 8px 10px;
+  font-size: 12px;
+}
+.opp-card .opp-name { font-weight: 700; color: #4a3a26; margin-bottom: 4px; }
+.opp-hands { display: flex; gap: 8px; flex-wrap: wrap; }
+.opp-hand { display: flex; flex-direction: column; gap: 2px; position: relative; min-width: 0; }
+/* 常驻手牌特效（.hand-omen / .jack-sword）垫底、印章自定位，其余内容抬升 */
+.opp-hand > *:not(.hand-omen):not(.jack-sword):not(.result-stamp) { position: relative; z-index: 1; }
+.opp-hand .mini-cards { display: flex; flex-wrap: wrap; --mc-w: 30px; }
+.opp-hand .pts { color: #7d6c4f; }
+/* 庄家视角结算印章：以牌面行（.opp-cards）为定位基准居中盖印——
+   align-self 抵消列 flex 的默认拉伸（面板 200px 宽，牌面实际较窄，
+   对面板居中会悬在空白处）；inset+margin 双轴居中，不占用 transform
+   以免与盖章旋转动画冲突。尺寸不缩放，与玩家页印章一致（基础 .result-stamp） */
+.opp-cards { position: relative; align-self: flex-start; }
+.opp-cards .result-stamp {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+  width: max-content;
+  height: max-content;
+  z-index: 2;
+}
+
+.own-zone {
+  border: 1px solid rgba(110, 86, 46, 0.45);
+  border-radius: 12px;
+  padding: 12px 16px;
+  background: rgba(248, 241, 222, 0.6);
+}
+.own-zone .hand-workbench { grid-template-columns: 190px minmax(0, 1fr); }
+.own-zone .hand-workspace { background: rgba(248, 241, 222, 0.6); }
+.own-zone .hand-workspace-content { align-items: center; justify-content: center; }
+/* 自己手牌：与单人模式共用 HandCardPanel 版式，手牌居中、操作按钮在面板下方 */
+.own-hands { display: flex; justify-content: center; align-items: flex-start; gap: 14px; width: 100%; }
+.own-hand-slot { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.own-hand-slot[hidden] { display: none !important; }
+.own-hand-actions { display: flex; justify-content: center; gap: 14px; margin-top: 4px; }
+
+/* ---- 选中手牌（§视觉状态系统：全局环境跟随选中的那组手牌） ----
+   单机与联机共用语义：点击任意手牌即选中；选中框为金色高亮环，
+   只表达"环境数据源"，不改变手牌的可操作性（操作按钮仍按游戏状态渲染）。 */
+.opp-hand.opp-selectable { cursor: pointer; }
+.opp-hand.opp-selectable:hover .pts { color: #4a3a26; }
+.opp-hand.is-selected {
+  outline: 2px solid rgba(201, 164, 92, 0.65);
+  outline-offset: 3px;
+  border-radius: 8px;
+}
+/* 他人手牌结算后（观察者非败方）：常驻特效恢复平静，结果由结算标签表达 */
+.opp-hand.settled-calm .hand-omen { opacity: 0; transition: opacity 1.2s ease; }
+.opp-hand.settled-calm { box-shadow: none; }
+
+.outcome-tag { font-size: 12px; border-radius: 6px; padding: 1px 8px; }
+.outcome-tag.win { background: rgba(62, 112, 64, 0.18); color: #2e6b3e; }
+.outcome-tag.lose { background: rgba(122, 40, 36, 0.18); color: #5c2420; }
+
+/* 大厅负筹码提示（仅体验优化；服务端为准入权威） */
+.pvp-blocked-hint {
+  margin: 0 0 8px;
+  font-size: 13px;
+  color: #a3392e;
+  background: rgba(163, 57, 46, 0.1);
+  border: 1px solid rgba(163, 57, 46, 0.35);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+.outcome-tag.push { background: rgba(201, 164, 92, 0.3); color: #6e5416; }
+
+.countdown-bar {
+  height: 6px;
+  border-radius: 4px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+.countdown-bar > i {
+  display: block;
+  height: 100%;
+  background: linear-gradient(90deg, #c9a45c, #e0d5a8);
+  transition: width 0.5s linear;
+}
+.prompt-line { font-size: 14px; color: #6e5416; min-height: 20px; }
+
+.settle-summary { display: flex; flex-direction: column; gap: 6px; font-size: 14px; }
+.settle-summary .line { display: flex; justify-content: space-between; gap: 20px; }
+
+.mini-card { display: inline-block; }
+.mini-card.card-wrap { width: var(--mc-w, 52px); }
+
+/* ------------------------------------------------------------------
+   倍率压迫（联机，§14.2）：复用全局 pressure-N 变量，仅作用于本组区域；
+   12x（tier 5）为五小龙专属金色气氛；对手手牌按公开张数给危险光晕（不区分爆/五龙）。
+   ------------------------------------------------------------------ */
+
+/* 对手手牌：公开张数推导的危险光晕（tier 0~3）；已结算后恢复中性 */
+.opp-hand { transition: box-shadow 0.5s, border-color 0.5s; border-radius: 8px; }
+.opp-hand.opp-pressure-1 { box-shadow: 0 0 6px rgba(163, 38, 56, 0.25); }
+.opp-hand.opp-pressure-2 { box-shadow: 0 0 9px rgba(163, 38, 56, 0.4); }
+.opp-hand.opp-pressure-3 { box-shadow: 0 0 12px rgba(212, 53, 42, 0.55); }
+.opp-hand.opp-settled { box-shadow: none; }
+
+
+/* ============================================================
+   手机竖屏适配（断点 640px）——参考单机模式，仅做尺寸收紧
+   ============================================================ */
+@media (max-width: 640px) {
+  /* 整体间距收紧 */
+  .online-shell {
+    padding: 12px 10px 24px;
+  }
+  .online-panel {
+    padding: 12px 12px;
+  }
+
+  /* 庄家区收紧 + 牌缩小 */
+  .dealer-zone {
+    gap: 8px;
+    padding: 8px 10px;
+  }
+  .dealer-cards {
+    --mc-w: 40px;
+  }
+
+  /* 自己手牌区：面板紧凑（版式与单人移动端一致，卡宽由 useCardWidth 自适应） */
+  .own-zone {
+    padding: 10px 12px;
+  }
+  .own-hand-slot { gap: 14px; }
+  .own-hand-actions { gap: 8px; }
+  /* 窄屏与练习模式一致：菜单横向置顶，内容工作区在下方 */
+  .own-zone .hand-workbench { grid-template-columns: 1fr; }
+
+  /* 对手手牌：牌缩小 */
+  .opp-hand .mini-cards {
+    --mc-w: 26px;
+  }
+
+  /* 按钮紧凑 */
+  .btn-gold {
+    padding: 7px 14px;
+    font-size: 13px;
+  }
+  .btn-ghost {
+    padding: 7px 12px;
+    font-size: 13px;
+  }
+
+  .phase-tag { font-size: 10px; padding: 2px 8px; margin-right: 6px; }
+}
+
+/* ==================================================================
+   UI 主题层（与 global.css 同一套 Token）：白色 + 旧纸张古朴黄
+   只统一联机页面的界面骨架与控件；倍率压迫 / 危险装饰 / 结算纱层 /
+   圣剑等特效规则在上方保持原样。
+   ================================================================== */
+.online-shell {
+  font-family: var(--ui-font);
+  font-size: 13px;
+  color: var(--ui-text);
+  background: var(--ui-bg);
+}
+.online-shell.has-backdrop { background: none; }
+
+/* 登录 / 大厅 / 房间（非对局页）：
+   在 1.0.5 纯白与 1.0.2 纸张黄之间取中，避免页面过白：
+   - 页面底色   = avg(#ffffff, #d8ceb4)            = #ece6da
+   - 面板/控件  = avg(#ffffff, 1.0.2 面板混合色 #ebe3cd) = #f5f1e6
+   - 输入/表面  = avg(#ffffff, 1.0.2 面板纸色 #f8f1de)   = #fbf8ef
+   对局页（.has-backdrop）不在这里覆盖页面底色（由 TableBackdrop 提供），
+   但其顶栏 / 工作区 / 面板控件使用 global.css :root 中同一套中间色 Token。 */
+.online-shell:not(.has-backdrop) {
+  --ui-bg: #f5f1e6;
+  --ui-surface: #fbf8ef;
+  --ui-subtle: #e7e0cc;
+  --ui-border: #ded2b7;
+  --ui-border-strong: #d1c3a1;
+  --ui-accent-soft: #eadfc4;
+  background: #ece6da;
+  color: var(--ui-text);
+}
+.online-shell:not(.has-backdrop) .login-tabs button {
+  border-color: var(--ui-border-strong);
+  color: var(--ui-text-2);
+}
+.online-shell:not(.has-backdrop) .login-tabs button.on {
+  background: var(--ui-accent-soft);
+  border-color: var(--ui-accent);
+  color: var(--ui-accent);
+}
+.online-top, .game-header, .login-hint, .dealer-info, .opp-hand .pts,
+.seat-card .meta, .online-panel h3 { color: var(--ui-text-2); }
+.online-top .who strong { color: var(--ui-text); }
+
+.online-panel, .seat-card, .opp-card, .own-zone, .dealer-zone, .login-panel {
+  border: 1px solid var(--ui-border);
+  border-radius: var(--ui-radius);
+  background: var(--ui-bg);
+  box-shadow: none;
+}
+.online-panel h3, .opp-card .opp-name { letter-spacing: 0; color: var(--ui-text); }
+.chip, .phase-tag, .points-pill, .role-tag, .outcome-tag {
+  border-radius: var(--ui-radius);
+  letter-spacing: 0;
+}
+.chip { border: 1px solid var(--ui-border); background: var(--ui-surface); color: var(--ui-text-2); }
+.chip.on { background: var(--ui-accent-soft); border-color: #e3d2a8; color: var(--ui-accent); }
+.phase-tag { border: 1px solid var(--ui-border); color: var(--ui-accent); }
+.points-pill { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.seat-card .role-tag { background: var(--ui-subtle); color: var(--ui-text-2); }
+.seat-card .role-tag.dealer { background: var(--ui-accent-soft); color: var(--ui-accent); }
+.online-input:focus { border-color: var(--ui-accent); }
+.chip-opt.on { background: var(--ui-accent-soft); border-color: var(--ui-accent); color: var(--ui-accent); }
+
+.btn-gold, .btn-danger, .btn-ghost {
+  height: 32px; padding: 0 14px;
+  font-size: 13px; font-weight: 500; letter-spacing: 0;
+  border-radius: var(--ui-radius);
+  box-shadow: none; text-shadow: none;
+}
+.btn-gold { background: var(--ui-accent); border: 1px solid var(--ui-accent); color: #fff; }
+.btn-gold:hover:not(:disabled) { background: #8f6e30; }
+.btn-ghost { background: var(--ui-bg); border: 1px solid var(--ui-border-strong); color: var(--ui-text); }
+.btn-ghost:hover:not(:disabled) { background: var(--ui-subtle); }
+.btn-danger { background: var(--ui-bg); border: 1px solid #e3c3bd; color: #b55348; }
+.btn-danger:hover:not(:disabled) { background: #fbf3f1; }
+
+.login-error, .pvp-blocked-hint { color: #b55348; }
+.notice-toast {
+  border: 1px solid var(--ui-border); border-radius: var(--ui-radius);
+  background: var(--ui-bg); color: var(--ui-text);
+  box-shadow: 0 2px 8px rgba(40, 32, 16, 0.08);
+}
+.opp-hand { border-radius: var(--ui-radius); }
+.opp-hand.opp-selectable { cursor: pointer; }
+.opp-hand.is-selected { outline: 2px solid rgba(168, 130, 60, 0.4); outline-offset: 2px; }
+.own-zone .hand-workspace { background: var(--ui-bg); }
+
+/* 对局页：与单人模式共用顶栏 / 侧栏 / 工作区结构 */
+.online-shell.has-backdrop { padding: 0; align-items: stretch; }
+.game-shell { width: 100%; max-width: none; gap: 0; }
+.ui-side-viewer { padding: 8px; font-size: 12px; color: var(--ui-text-3); }
+.dealer-zone { width: 100%; margin: 0; }
+.ui-main-inner .opps { margin: 24px 0 0; }
+.ui-main-inner .own-hands { gap: 14px; }
+.ui-main-inner .dealer-side .countdown-bar { width: 160px; }
+.ui-main-inner .settle-summary { margin-top: 4px; }
+.dealer-actions { margin-left: auto; display: flex; gap: 8px; }
+
+@media (max-width: 640px) {
+  .online-shell.has-backdrop { padding: 0; }
+  .ui-main-inner .opps { margin-top: 18px; }
+  .ui-main-inner .dealer-side .countdown-bar { width: 100px; }
+  .dealer-actions { margin-left: 0; flex-wrap: wrap; }
+}
+
